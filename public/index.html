@@ -69,7 +69,7 @@
   #trashplay .card { width:100%; font-size:11px; padding:4px; }
   #trashplay .cond { display:block; text-align:center; }
   #hand { flex:1; min-width:0; flex-wrap:nowrap; }
-  #handrow { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; padding-inline-start:160px; padding-inline-end:40px; scroll-padding-left:160px; }
+  #handrow { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; padding-inline-start:8px; padding-inline-end:8px; }
   #handrow::before { content:''; flex:none; width:0; } /* spacer removed: deck pile already on right */
   #opp { justify-content:center; align-items:center; }
   .card { background:#2b2542; color:var(--text); border:1px solid var(--line); width:var(--cardw); padding:6px; text-align:left; display:flex; flex-direction:column; gap:3px; font-weight:400; font-size:13px; line-height:1.25; }
@@ -133,7 +133,7 @@
   #history-list .history-time { color:var(--dim); font-size:10px; display:block; margin-bottom:2px; }
   #history-list .history-empty { color:var(--dim); border:0; background:transparent; text-align:center; }
   @media (max-width:1050px) { .game-layout { grid-template-columns:minmax(0,1fr) 260px; } }
-  @media (max-width:760px) { .game-layout { grid-template-columns:minmax(0,1fr); } #game-sidebar { position:static; max-height:none; } #trashplay { grid-template-columns:repeat(auto-fit,minmax(95px,1fr)); } #trashrow { padding:8px 10px; margin:0 0 10px; } #trashrow summary { font-size:15px; } body { padding:8px; } #platforms { grid-template-columns:repeat(3, 1fr); gap:6px; } .plat { padding:6px; } :root { --cardw: clamp(90px, 20vw, 140px); } .tile { width:52px; font-size:8px; } .tile .artbox { height:auto; aspect-ratio:5/7; } .platart { margin-bottom:3px; } .infbig { padding:1px 6px 2px; border-width:2px; } .infbig b { font-size:clamp(20px, 4vw, 28px); } .infbig small { font-size:10px; } .infrow { gap:6px; } .side { min-height:0; } #hand, #trashplay { gap:3px; } }
+  @media (max-width:760px) { .game-layout { grid-template-columns:minmax(0,1fr); } #game-sidebar { position:static; max-height:none; } #trashplay { grid-template-columns:repeat(auto-fit,minmax(95px,1fr)); } #trashrow { padding:8px 10px; margin:0 0 10px; } #trashrow summary { font-size:15px; } body { padding:8px; } #platforms { grid-template-columns:repeat(3, 1fr); gap:6px; } .plat { padding:6px; } :root { --cardw: clamp(60px, 22vw, 140px); } .tile { width:52px; font-size:8px; } .tile .artbox { height:auto; aspect-ratio:5/7; } .platart { margin-bottom:3px; } .infbig { padding:1px 6px 2px; border-width:2px; } .infbig b { font-size:clamp(20px, 4vw, 28px); } .infbig small { font-size:10px; } .infrow { gap:6px; } .side { min-height:0; } #hand, #trashplay { gap:2px; } .card { font-size:11px; } .cardwrap { min-width:25px; } }
   @media (orientation: landscape) and (max-width: 1024px) { .game-layout { grid-template-columns: minmax(0, 1fr) 260px; } #game-sidebar { position: sticky; top: 8px; max-height: calc(100vh - 16px); } #platforms { grid-template-columns: repeat(3, 1fr); gap:5px; } .plat { padding:5px; } .infbig b { font-size:clamp(18px, 3.5vw, 26px); } .infbig { padding:1px 5px 1px; border-width:2px; } .infbig small { font-size:9px; } .infrow { gap:4px; margin-bottom:4px; } .side { min-height:0; } }
 
 </style>
