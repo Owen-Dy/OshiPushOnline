@@ -366,7 +366,7 @@ function startGame() {
     // Show the entire Trash, not just cards that have an effect allowing them to be replayed.
     const trashRow = $('trashrow');
     trashRow.hidden = false;
-    if (me.trash.length > 0) trashRow.open = true;
+    if (me.trash.length > 0) trashRow.open = window.innerWidth > 760;
     $('trashcount').textContent = `(${me.trash.length} card${me.trash.length === 1 ? '' : 's'})`;
     $('trashplay').innerHTML = me.trash.map((c) => {
       const playable = canPlayFromTrash(c) && canPlay(c, 'trash');
