@@ -180,7 +180,7 @@ function contentPlays(G, me) {
 function clashPlays(G, me) {
   const you = G.players[me], opp = other(me);
   const cur = G.clashSequence[G.clashIndex];
-  if (G.personaLocations[me] !== cur || G.actionLock[me]) return [];
+  if (G.actionLock[me]) return []; // Action cards can be played on the clashing platform even if your Persona is not there
   const mine = sideInf(G, cur, me), theirs = sideInf(G, cur, opp);
   if (mine > theirs) return []; // already winning: save my cards
   const p = G.platforms[cur];

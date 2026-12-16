@@ -208,8 +208,8 @@ function startGame() {
     // Can this card be played on platform i right now? zone: 'hand', or 'trash' for cards that say they can be played from the Trash.
     const playableAt = (c, i, zone = 'hand') => {
       if (need > 0 || busy || !myTurn || myLoc === null || !typeOK(c) || (zone === 'trash' && !canPlayFromTrash(c)) || (zone === 'deck' && !canPlayFromTop(G, playerID, c))) return false;
-      if (myLoc !== i && !canPlayAnywhere(G, playerID, c)) return false; // Guerrilla Stream, Drop In Call, Clip Out of Context
-      if (phase === 'clash' && (i !== curPlat || myLoc !== curPlat)) return false;
+      if (myLoc !== i && !canPlayAnywhere(G, playerID, c) && !(c.type === 'Action' && (phase === 'content' || phase === 'clash'))) return false; // Guerrilla Stream, Drop In Call, Clip Out of Context; Actions can be played anywhere in Content/Clash
+      if (phase === 'clash' && i !== curPlat) return false; // only the platform clashing now; your Persona need not be here
       const cost = zone === 'deck' ? 0 : playCost(G, playerID, c, i); // free from the top of your deck
       return cost <= me.bits && cardPlayable(c, me.persona, phase) && !contentBlocked(G, playerID, c, i) &&
         effectsPlayable(G, playerID, c, i, me.bits - cost) && !(c.type === 'Action' && G.actionLock[playerID]);
@@ -259,7 +259,7 @@ function startGame() {
       : phase === 'deployment'
         ? (myDeploy ? 'Your turn: deploy your persona on a platform' : hold ? 'Platform Phase: you may play a card that can be played now (So Baby), or press Done' : G.platformHold ? 'Your opponent is deciding whether to play a Platform Phase card…' : 'Opponent is deploying their persona…')
         : phase === 'content' || phase === 'clash'
-          ? ((myTurn ? 'Your turn' : "Opponent's turn") + (phase === 'clash' ? ` - Clash ${G.clashIndex + 1} of 3 at ${G.platforms[curPlat].name}: ` + (G.personaLocations[playerID] === curPlat ? 'play an Action card here or pass' : 'your persona is not here, so you can only pass') : ' - Content phase') + (G.passed[other] ? ' (opponent has passed)' : '') + (G.passed[playerID] ? ' (you have passed)' : '') + (G.autoPass[playerID] ? ' (you are passing for the rest of this phase)' : '') + (G.autoPass[other] ? ' (opponent is passing for the rest of this phase)' : '') + (G.actionLock[playerID] ? ' (your Actions are locked this clash)' : ''))
+          ? ((myTurn ? 'Your turn' : "Opponent's turn") + (phase === 'clash' ? ` - Clash ${G.clashIndex + 1} of 3 at ${G.platforms[curPlat].name}: play an Action card here or pass` : ' - Content phase') + (G.passed[other] ? ' (opponent has passed)' : '') + (G.passed[playerID] ? ' (you have passed)' : '') + (G.autoPass[playerID] ? ' (you are passing for the rest of this phase)' : '') + (G.autoPass[other] ? ' (opponent is passing for the rest of this phase)' : '') + (G.actionLock[playerID] ? ' (your Actions are locked this clash)' : ''))
           : phase === 'clashResults' ? 'Clash resolved' : '';
     if (need > 0) $('turn').textContent = `Discard ${need} card${need > 1 ? 's' : ''}: click the card${need > 1 ? 's' : ''} in your hand that you want to discard`;
 

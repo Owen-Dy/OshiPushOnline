@@ -644,8 +644,11 @@ const playCard = (canPlay) => ({ G, ctx, playerID, events, random }, cardId, pla
   const cost = card.xCost ? spent : fromDeck ? 0 : playCost(G, playerID, card, platformIndex); // from the top of your deck it is free
   if (player.bits < cost) return INVALID_MOVE;
   // Cards can only be played on the platform where your Persona is (unless the card or Clip Out of Context says otherwise).
+  // Action cards can be played on any platform during the Content phase, and on the platform clashing now during the Clash phase,
+  // even if your Persona is not there.
   const anywhere = canPlayAnywhere(G, playerID, card);
-  if (G.personaLocations[playerID] !== platformIndex && !(anywhere && G.personaLocations[playerID] !== null)) return INVALID_MOVE;
+  const actionAnywhere = card.type === 'Action' && (ctx.phase === 'content' || ctx.phase === 'clash');
+  if (G.personaLocations[playerID] !== platformIndex && !(anywhere && G.personaLocations[playerID] !== null) && !actionAnywhere) return INVALID_MOVE;
   if (contentBlocked(G, playerID, card, platformIndex)) return INVALID_MOVE; // Puzzling Puzzle, Craft Show
   if (!effectsPlayable(G, playerID, card, platformIndex, player.bits - cost)) return INVALID_MOVE; // e.g. Watchalong with no Content to play
   player.bits -= cost;
