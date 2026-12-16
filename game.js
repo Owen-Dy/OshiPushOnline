@@ -136,7 +136,7 @@ const leaveCard = (G, owner, idx, card, dest = 'trash') => {
     }
   }
   const [c] = arr.splice(k, 1);
-  delete c.mod; delete c.used; delete c.faceDown; delete c.exhausted;
+  delete c.mod; delete c.clashMod; delete c.used; delete c.faceDown; delete c.exhausted;
   const pl = G.players[owner];
   if (dest === 'hand') pl.hand.push(c); else if (dest === 'deckTop') pl.deck.unshift(c); else if (dest === 'deckBottom') pl.deck.push(c); else pl.trash.push(c);
   return true;
@@ -376,10 +376,47 @@ const conditionHolds = (G, me, idx, cond) =>
     (!cond.oppPersonaHere || (idx != null && G.personaLocations[other(me)] === idx)) && // Queen Status
     (cond.starsLead === undefined || (idx != null && sideInf(G, idx, me) - sideInf(G, idx, other(me)) >= cond.starsLead)));
 
+// Track star buffs applied during the clash phase separately so they end when the clash finishes,
+// while preserving any "this round" buffs applied earlier in the Content phase.
+const addPmod = (G, idx, who, delta, roundBuff = false) => {
+  if (!delta) return;
+  const p = G.platforms[idx];
+  p.pmods[who] += delta;
+  if (G.phase === 'clash' && !roundBuff) {
+    p.clashPmods ||= { 0: 0, 1: 0 };
+    p.clashPmods[who] += delta;
+  }
+};
+const addCardMod = (G, card, delta, roundBuff = false) => {
+  if (!delta) return;
+  card.mod = (card.mod || 0) + delta;
+  if (G.phase === 'clash' && !roundBuff) card.clashMod = (card.clashMod || 0) + delta;
+};
+const clearCardClashMod = (card) => {
+  if (!card.clashMod) return;
+  card.mod = (card.mod || 0) - card.clashMod;
+  if (!card.mod) delete card.mod;
+  delete card.clashMod;
+};
+const endClashBuffs = (G) => {
+  for (const pl of G.platforms) {
+    for (const id of ['0', '1']) {
+      pl.pmods[id] -= (pl.clashPmods?.[id] || 0);
+      pl.mods[id] -= (pl.clashMods?.[id] || 0);
+      for (const c of pl.cards[id]) clearCardClashMod(c);
+    }
+    pl.clashPmods = { 0: 0, 1: 0 };
+    pl.clashMods = { 0: 0, 1: 0 };
+  }
+  G.actionLock = { 0: false, 1: false };
+  for (const id of ['0', '1']) if (G.roundRewards?.[id]) G.roundRewards[id] = G.roundRewards[id].filter((r) => !r.clashOnly);
+};
+
 const applyEffect = (G, me, idx, fx, extra) => {
   if (!conditionHolds(G, me, idx, fx.if)) return;
   if (CHOICE_EFFECTS.includes(fx.type)) { startChoice(G, me, idx, fx, extra); return; }
   const who = fx.target === 'opponent' ? (me === '0' ? '1' : '0') : me;
+  const roundBuff = !!extra?.roundBuff;
   if (fx.type === 'bits') {
     G.players[who].bits = Math.max(0, G.players[who].bits + fx.amount);
   } else if (fx.type === 'bitsPerContentHere') {
@@ -392,13 +429,13 @@ const applyEffect = (G, me, idx, fx, extra) => {
     if (fx.perContent) amt += fx.perContent * G.platforms.reduce((t, pl) => t + pl.cards[who].length, 0); // Unique Laughing Sounds: per Content card you have in play
     if (fx.perPopPlatform) amt += fx.perPopPlatform * G.platforms.filter((pl) => pl.pop[who] > 0).length; // Date Your Mom: per platform where you have 🌠
     if (fx.perOppHand) amt += fx.perOppHand * G.players[other(who)].hand.length; // Intended Flash: per card in your opponents' hands
-    if (loc !== null && (who === me || idx == null || loc === idx)) G.platforms[loc].pmods[who] += amt; // "opposing" = the platform your Persona is on
+    if (loc !== null && (who === me || idx == null || loc === idx)) addPmod(G, loc, who, amt, roundBuff); // "opposing" = the platform your Persona is on
   } else if (fx.type === 'personaInfSet') {
     // Bring the persona's current stars to fx.value; later gains still add on top.
     const loc = G.personaLocations[who];
     if (loc !== null && (who === me || idx == null || loc === idx)) {
       const p = G.platforms[loc];
-      p.pmods[who] += fx.value - Math.max(0, (activePersona(G, who)?.inf || 0) + p.pmods[who]);
+      addPmod(G, loc, who, fx.value - Math.max(0, (activePersona(G, who)?.inf || 0) + p.pmods[who]), roundBuff);
     }
   } else if (fx.type === 'discard') {
     const n = fx.perContentPlatform ? G.platforms.filter((pl) => pl.cards[who].length > 0).length : fx.perContentPlatformMinusOne ? Math.max(0, G.platforms.filter((pl) => pl.cards[who].length > 0).length - 1) : fx.amount;
@@ -418,7 +455,7 @@ const applyEffect = (G, me, idx, fx, extra) => {
     G.players[who].contentDiscount += fx.amount; // the next Content card you play costs this much less
   } else if (fx.type === 'contentInfAll') {
     const amt = fx.personaAmount && nameKey(G.players[me].persona?.name) === nameKey(fx.personaAmount.persona) ? fx.personaAmount.amount : fx.amount;
-    for (const pl of G.platforms) for (const id of ['0', '1']) for (const c of pl.cards[id]) if (normKey(c.genre).startsWith(normKey(fx.genre))) c.mod = (c.mod || 0) + amt;
+    for (const pl of G.platforms) for (const id of ['0', '1']) for (const c of pl.cards[id]) if (normKey(c.genre).startsWith(normKey(fx.genre))) addCardMod(G, c, amt, roundBuff);
   } else if (fx.type === 'deleteContent') {
     const hit = (c) => (fx.costMin === undefined || c.cost >= fx.costMin) && (!fx.genreNot || normKey(c.genre) !== normKey(fx.genreNot)) && !(fx.excludeSelf && c.id === extra?.self?.id);
     G.platforms.forEach((pl, i) => {
@@ -444,7 +481,7 @@ const applyEffect = (G, me, idx, fx, extra) => {
     captureIfReady(G, idx, who);
     if (n) onPopGained(G, who, idx);
   } else if (fx.type === 'selfMod') {
-    if (extra?.self) extra.self.mod = (extra.self.mod || 0) + fx.amount; // "this card gains +N ⭐ this round"
+    if (extra?.self) addCardMod(G, extra.self, fx.amount, roundBuff); // "this card gains +N ⭐ this round"
   } else if (fx.type === 'bitsPer') {
     G.players[who].bits += fx.amount * G.platforms.filter((pl, j) => pl.cards[who].length > 0 && !(fx.other && j === idx)).length; // per platform where you have Content (other: not counting this one, Blockheads Big Adventure!)
   } else if (fx.type === 'littleSister') { // each player shuffles their hand and Trash into their deck, then draws 5
@@ -471,14 +508,16 @@ const applyEffect = (G, me, idx, fx, extra) => {
     moveRef(G, { persona: true, owner: who }, idx);
   } else if (fx.type === 'revealTopCost') {
     const top = G.players[who].deck[0]; // Burned Toast Tart: this card gains ⭐ equal to the 🟡 of the top card (it stays on top)
-    if (top && extra?.self) extra.self.mod = (extra.self.mod || 0) + (Number(top.cost) || 0);
+    if (top && extra?.self) addCardMod(G, extra.self, Number(top.cost) || 0, roundBuff);
   } else if (fx.type === 'actionLock') {
     G.actionLock[who] = true;
   } else if (fx.type === 'contentInf') {
-    G.platforms[idx].mods[who] += fx.amount * G.platforms[idx].cards[who].length; // cards present now
+    const amt = fx.amount * G.platforms[idx].cards[who].length; // cards present now
+    G.platforms[idx].mods[who] += amt;
+    if (G.phase === 'clash' && !roundBuff) (G.platforms[idx].clashMods ||= { 0: 0, 1: 0 })[who] += amt;
   } else if (fx.type === 'personaReward') {
     // "For this round, your Persona gains: Clash Reward: ..." Stored on the game (not the card) so it survives Upgrades.
-    (G.roundRewards[who] = G.roundRewards[who] || []).push({ effects: fx.effects, text: fx.text || '', source: extra?.source || '' });
+    (G.roundRewards[who] = G.roundRewards[who] || []).push({ effects: fx.effects, text: fx.text || '', source: extra?.source || '', ...(fx.clashOnly ? { clashOnly: true } : {}) });
   }
 };
 
@@ -607,7 +646,7 @@ const placeCard = (G, playerID, card, platformIndex, extra) => {
     if (first) {
       for (const ps of activePersona(G, playerID)?.passives || []) {
         if (ps.kind !== 'firstPlay' || ps.play !== card.type) continue;
-        G.platforms[platformIndex].pmods[playerID] += ps.amount; // "gains +N this round"
+        addPmod(G, platformIndex, playerID, ps.amount, !!extra?.roundBuff); // "gains +N this round"
         if (ps.draw) applyEffect(G, playerID, platformIndex, { type: 'draw', target: 'self', amount: ps.draw });
       }
     }
@@ -695,7 +734,10 @@ const clashPassMove = (all) => ({ G, playerID, events }) => {
   if (skippable(G, other(playerID))) G.passed[other(playerID)] = true;
   if (!(G.passed['0'] && G.passed['1'])) { events.endTurn(); return; }
   for (;;) {
-    G.clashLog.push(resolveOne(G, G.clashSequence[G.clashIndex]));
+    const resolved = G.clashSequence[G.clashIndex];
+    G.clashLog.push(resolveOne(G, resolved));
+    // Buffs applied during a clash end when this platform's clash finishes and we move to the next platform.
+    endClashBuffs(G);
     G.clashIndex += 1;
     G.passed = { 0: false, 1: false };
     if (G.players['0'].subs >= WIN_SUBS || G.players['1'].subs >= WIN_SUBS) return; // the game is over
@@ -747,7 +789,7 @@ const activate = ({ G, playerID, events }) => {
   if (ab.effects) {
     me.bits -= ab.bits || 0;
     for (const fx of ab.effects) applyEffect(G, playerID, loc, fx, { source: ab.name });
-  } else G.platforms[loc].pmods[playerID] += ab.amount;
+  } else addPmod(G, loc, playerID, ab.amount);
   me.activations += 1;
   me.activationsTotal += 1;
   G.passed = { 0: false, 1: false };
@@ -949,13 +991,17 @@ const removeFromPlatform = (G, ref) => {
   }
   arr.splice(at, 1);
 };
-// Move a Content card (or a Persona, taking its this-round star changes with it) to another platform.
+// Move a Content card (or a Persona, taking its star changes with it) to another platform.
+// Clash-phase buffs move with the Persona/card and end once the current clash finishes.
 const moveRef = (G, ref, dest) => {
   if (ref.persona) {
     const from = G.personaLocations[ref.owner];
     if (from === null || from === dest) return;
     G.platforms[dest].pmods[ref.owner] += G.platforms[from].pmods[ref.owner];
     G.platforms[from].pmods[ref.owner] = 0;
+    G.platforms[dest].clashPmods ||= { 0: 0, 1: 0 };
+    G.platforms[dest].clashPmods[ref.owner] += (G.platforms[from].clashPmods?.[ref.owner] || 0);
+    if (G.platforms[from].clashPmods) G.platforms[from].clashPmods[ref.owner] = 0;
     G.personaLocations[ref.owner] = dest;
     for (const fx of platformFx(G, dest, 'onPersonaMoveHere')) for (const t of fx.then) applyEffect(G, ref.owner, dest, t, { source: G.platforms[dest].name });
     for (const c of [...G.platforms[dest].cards[ref.owner]]) for (const fx of fxOf(c, 'onPersonaMoveHere')) for (const t of fx.then) applyEffect(G, ref.owner, dest, t, { source: c.name, self: c }); // VTuber HR
@@ -1022,7 +1068,7 @@ const startChoice = (G, me, idx, fx, extra = {}) => {
       if (options.length) ask({ kind: 'card', options: options.map((c) => zoneOption('t', c)), min: 0, action: { do: 'playTrashEmpty1', reduce: fx.reduce } });
       break;
     }
-    case 'pickCard': { const options = cardOptions(G, me, idx, { ...fx.pick, selfId: extra.self?.id }); if (options.length) ask({ ...(fx.chooser === 'opp' ? { player: opp } : {}), kind: 'card', options, min: fx.optional ? 0 : 1, action: fx.then }); break; } // chooser: 'opp' = your opponent makes the choice (Kiss, Marry, Kill)
+    case 'pickCard': { const options = cardOptions(G, me, idx, { ...fx.pick, selfId: extra.self?.id }); if (options.length) ask({ ...(fx.chooser === 'opp' ? { player: opp } : {}), ...(extra.roundBuff ? { roundBuff: true } : {}), kind: 'card', options, min: fx.optional ? 0 : 1, action: fx.then }); break; } // chooser: 'opp' = your opponent makes the choice (Kiss, Marry, Kill)
     case 'pullOppPop': { // Oversized Thighs: move 1 opposing 🌠 from another platform to this one
       const from = [0, 1, 2].filter((i) => i !== idx && G.platforms[i].pop[opp] >= 1);
       if (from.length && !popBlocked(G, idx, opp)) ask({ kind: 'platform', options: platformOptions(G, from), action: { do: 'pullOppPop' } });
@@ -1282,15 +1328,15 @@ const runChoice = (G, ch, keys) => {
     case 'mod': {
       const amt = a.amountPer ? a.amountPer * G.platforms.filter((p) => p.cards[actor].length > 0).length : a.amountFrom === 'hand' ? player.hand.length : a.amountFrom === 'trash' ? player.trash.length : a.amount;
       for (const r of refs()) {
-        if (r.persona) { const loc = G.personaLocations[r.owner]; if (loc !== null) G.platforms[loc].pmods[r.owner] += amt; continue; }
-        r.card.mod = (r.card.mod || 0) + amt;
+        if (r.persona) { const loc = G.personaLocations[r.owner]; if (loc !== null) addPmod(G, loc, r.owner, amt, !!ch.roundBuff); continue; }
+        addCardMod(G, r.card, amt, !!ch.roundBuff);
         if (a.drawIfFaceUpPremium && isFaceUpPremium(r.card)) applyEffect(G, actor, r.idx, { type: 'draw', target: 'self', amount: 1 }); // Take a Shot
         if (a.drawIf && (a.drawIf.tag === 'Independent' ? isIndependent(G, r.idx) : (G.platforms[r.idx].type || '').toLowerCase().includes(a.drawIf.tag.toLowerCase()))) applyEffect(G, actor, r.idx, { type: 'draw', target: 'self', amount: a.drawIf.n });
       }
       break;
     }
-    case 'zero': for (const r of refs()) r.card.mod = (r.card.mod || 0) - starsOf(G, r.idx, r.owner, r.card); break;
-    case 'double': for (const r of refs()) r.card.mod = (r.card.mod || 0) + r.card.inf; break;
+    case 'zero': for (const r of refs()) addCardMod(G, r.card, -starsOf(G, r.idx, r.owner, r.card), !!ch.roundBuff); break;
+    case 'double': for (const r of refs()) addCardMod(G, r.card, r.card.inf, !!ch.roundBuff); break;
     case 'delete': { // payCost: Toxic Gaming spends the card's 🟡. draw: only if something was deleted (Gomi Kuma)
       let gone = 0;
       for (const r of refs()) {
@@ -1370,7 +1416,7 @@ const runChoice = (G, ch, keys) => {
     case 'exhaust': // Exhaust: set to 0 ⭐, and nothing changes that until the next round
       for (const r of refs()) { if (r.persona) { const loc = G.personaLocations[r.owner]; if (loc !== null) (G.platforms[loc].pexh ||= { 0: false, 1: false })[r.owner] = true; } else r.card.exhausted = true; }
       break;
-    case 'setZero': for (const r of refs()) if (!r.persona) r.card.mod = (r.card.mod || 0) - starsOf(G, r.idx, r.owner, r.card); break; // Spray Streamer: set to 0 this round (later changes still apply)
+    case 'setZero': for (const r of refs()) if (!r.persona) addCardMod(G, r.card, -starsOf(G, r.idx, r.owner, r.card), !!ch.roundBuff); break; // Spray Streamer: set to 0 this round (later changes still apply)
     case 'ballCrush': {
       if (!keys.length) break;
       const me = refOf(G, ch.selfKey);
@@ -1405,7 +1451,7 @@ const runChoice = (G, ch, keys) => {
       break;
     }
     case 'modDelete': // Cage Chat: it loses ⭐; if it is down to 0, delete it
-      for (const r of refs()) { if (r.persona) continue; r.card.mod = (r.card.mod || 0) + a.amount; if (starsOf(G, r.idx, r.owner, r.card) === 0) deleteCard(G, r.owner, r.idx, r.card, actor); }
+      for (const r of refs()) { if (r.persona) continue; addCardMod(G, r.card, a.amount, !!ch.roundBuff); if (starsOf(G, r.idx, r.owner, r.card) === 0) deleteCard(G, r.owner, r.idx, r.card, actor); }
       break;
     case 'ashBlast': { const card = take(G.players[opp].hand, keys[0].slice(2)); if (card) G.players[opp].trash.push(card); break; }
     case 'hardPivot': {
@@ -1467,7 +1513,7 @@ const runChoice = (G, ch, keys) => {
         } else { const card = take(player.hand, k.slice(2)); if (card) placeCard(G, actor, card, ch.idx, { source: ch.source }); }
       }
       break;
-    case 'playHandFreeTo': { const card = take(player.hand, ch.hold.cardId); if (card) placeCard(G, actor, card, Number(keys[0]), { source: ch.source }); break; }
+    case 'playHandFreeTo': { const card = take(player.hand, ch.hold.cardId); if (card) placeCard(G, actor, card, Number(keys[0]), { source: ch.source, roundBuff: true }); break; }
     case 'payThen':
       if (keys.length && player.bits >= a.bits) { player.bits -= a.bits; for (const e of a.effects) applyEffect(G, actor, ch.idx, e, { source: ch.source }); }
       break;
@@ -1499,7 +1545,7 @@ const runChoice = (G, ch, keys) => {
       const card = ch.hold.held, dest = Number(keys[0]);
       player.bits -= Math.min(player.bits, playCost(G, actor, card, dest));
       player.contentDiscount = 0;
-      placeCard(G, actor, card, dest, { source: ch.source }); // "any Platform": not limited to where your Persona is
+      placeCard(G, actor, card, dest, { source: ch.source, roundBuff: true }); // "any Platform": not limited to where your Persona is
       break;
     }
     case 'revealPick': {
@@ -1579,7 +1625,7 @@ const debugMoves = {
     G.platforms[platform].cards[id].push(copyCard(G, card));
   }),
   dbgClearBoard: sandboxOnly(({ G }) => {
-    for (const p of G.platforms) { p.cards = { 0: [], 1: [] }; p.actions = { 0: [], 1: [] }; p.mods = { 0: 0, 1: 0 }; p.pmods = { 0: 0, 1: 0 }; p.pop = { 0: 0, 1: 0 }; }
+    for (const p of G.platforms) { p.cards = { 0: [], 1: [] }; p.actions = { 0: [], 1: [] }; p.mods = { 0: 0, 1: 0 }; p.clashMods = { 0: 0, 1: 0 }; p.pmods = { 0: 0, 1: 0 }; p.clashPmods = { 0: 0, 1: 0 }; p.pop = { 0: 0, 1: 0 }; }
   }),
   dbgSet: sandboxOnly(({ G }, id, bits, subs) => {
     if (!isPlayer(id)) return INVALID_MOVE;
@@ -1639,9 +1685,9 @@ export const OshiPush = {
     clashSequence: [0, 1, 2], // platform indexes in the order they clash this round
     clashIndex: 0, // which of them is clashing now (3 = all done)
     platforms: [
-      { name: 'LEFT', type: 'Gaming', pop: { 0: 0, 1: 0 }, threshold: 3, subValue: 100000, cards: { 0: [], 1: [] }, actions: { 0: [], 1: [] }, mods: { 0: 0, 1: 0 }, pmods: { 0: 0, 1: 0 } },
-      { name: 'CENTER', type: 'Music', pop: { 0: 0, 1: 0 }, threshold: 4, subValue: 200000, cards: { 0: [], 1: [] }, actions: { 0: [], 1: [] }, mods: { 0: 0, 1: 0 }, pmods: { 0: 0, 1: 0 } },
-      { name: 'RIGHT', type: 'Lifestyle', pop: { 0: 0, 1: 0 }, threshold: 3, subValue: 100000, cards: { 0: [], 1: [] }, actions: { 0: [], 1: [] }, mods: { 0: 0, 1: 0 }, pmods: { 0: 0, 1: 0 } },
+      { name: 'LEFT', type: 'Gaming', pop: { 0: 0, 1: 0 }, threshold: 3, subValue: 100000, cards: { 0: [], 1: [] }, actions: { 0: [], 1: [] }, mods: { 0: 0, 1: 0 }, clashMods: { 0: 0, 1: 0 }, pmods: { 0: 0, 1: 0 }, clashPmods: { 0: 0, 1: 0 } },
+      { name: 'CENTER', type: 'Music', pop: { 0: 0, 1: 0 }, threshold: 4, subValue: 200000, cards: { 0: [], 1: [] }, actions: { 0: [], 1: [] }, mods: { 0: 0, 1: 0 }, clashMods: { 0: 0, 1: 0 }, pmods: { 0: 0, 1: 0 }, clashPmods: { 0: 0, 1: 0 } },
+      { name: 'RIGHT', type: 'Lifestyle', pop: { 0: 0, 1: 0 }, threshold: 3, subValue: 100000, cards: { 0: [], 1: [] }, actions: { 0: [], 1: [] }, mods: { 0: 0, 1: 0 }, clashMods: { 0: 0, 1: 0 }, pmods: { 0: 0, 1: 0 }, clashPmods: { 0: 0, 1: 0 } },
     ],
     personaLocations: { 0: null, 1: null },
     players: {
@@ -1872,9 +1918,9 @@ export const OshiPush = {
         for (const pl of G.platforms) pl.used = {}; // "the first time ..." platform rules (Iori's Den) refresh
         for (const id of ['0', '1']) G.players[id].merch = null; // Phase Warehouse: declare your merch again next round
         for (const pl of G.platforms) for (const id of ['0', '1']) for (const c of pl.cards[id]) delete c.used; // Activate abilities refresh
-        for (const p of G.platforms) { p.actions = { 0: [], 1: [] }; p.mods = { 0: 0, 1: 0 }; p.pmods = { 0: 0, 1: 0 }; }
+        for (const p of G.platforms) { p.actions = { 0: [], 1: [] }; p.mods = { 0: 0, 1: 0 }; p.clashMods = { 0: 0, 1: 0 }; p.pmods = { 0: 0, 1: 0 }; p.clashPmods = { 0: 0, 1: 0 }; }
         G.actionLock = { 0: false, 1: false }; // action cards, star changes and locks last one clash
-        for (const pl of G.platforms) for (const id of ['0', '1']) for (const c of pl.cards[id]) delete c.mod; // this-round star changes on Content cards
+        for (const pl of G.platforms) for (const id of ['0', '1']) for (const c of pl.cards[id]) { delete c.mod; delete c.clashMod; } // this-round star changes on Content cards
         for (const id of ['0', '1']) { G.players[id].contentDiscount = 0; G.players[id].nextClashStars = 0; }
         G.personaLocations = { 0: null, 1: null };
         G.pendingDiscard = { 0: 0, 1: 0 };

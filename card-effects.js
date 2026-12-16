@@ -130,7 +130,7 @@ export default {
   'Lonely MILF Looking for Comfort': [{ type: 'personaInf', target: 'self', amount: 2 }, { type: 'playTop' }],
   'Waifu Wheel': [{ type: 'draw', target: 'self', amount: 3 }, { type: 'waifuWheel' }], // draw 3, then you may put up to 2 cards from your hand back on top
   'Aggressive Bite': [{ type: 'pickCard', prompt: 'Aggressive Bite: choose an opposing Content card on this platform to lose -5 ⭐ this clash', pick: { scope: 'here', owner: 'opp' }, then: { do: 'mod', amount: -5 } }],
-  'Identity Theft': [{ type: 'personaReward', text: 'Steal 1 🌠 on this Platform.', effects: [{ type: 'stealPop', target: 'self', amount: 1 }] }],
+  'Identity Theft': [{ type: 'personaReward', clashOnly: true, text: 'Steal 1 🌠 on this Platform.', effects: [{ type: 'stealPop', target: 'self', amount: 1 }] }],
   'ARF ARF': [{ type: 'pickCard', prompt: 'ARF ARF: choose one of your Content cards; it gains +1 ⭐ this clash for each card in your Trash', pick: { scope: 'any', owner: 'mine' }, then: { do: 'mod', amountFrom: 'trash' } }],
 
   // ================= CONTENT CARDS =================

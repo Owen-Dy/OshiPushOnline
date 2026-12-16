@@ -8136,6 +8136,7 @@ export const CARDS = [
     "effects": [
       {
         "type": "personaReward",
+        "clashOnly": true,
         "text": "Steal 1 🌠 on this Platform.",
         "effects": [
           {
