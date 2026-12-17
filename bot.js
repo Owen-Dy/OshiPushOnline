@@ -44,18 +44,18 @@ export function candidateMoves(state, me) {
     case 'mulligan': {
       if (you.mulliganDone) return [];
       const cheap = you.hand.filter((c) => c.type === 'Content' && c.cost <= Math.max(3, you.bits - 3)).length;
-      return [[cheap === 0 ? 'mulligan' : 'keepHand'], ['keepHand']];
+      return [[cheap === 0 ? 'mulligan' : 'keepHand']];
     }
 
     case 'platformSetup': {
       if (!myTurn) return [];
       const empty = [0, 1, 2].filter((i) => !G.platforms[i].card);
-      return [...empty].sort(() => Math.random() - 0.5).map((i) => ['putPlatform', i]);
+      return empty.length ? [['putPlatform', pick(empty)]] : [];
     }
 
     case 'deployment': {
       if (!myTurn || G.personaLocations[me] !== null) return [];
-      return deployOrder(G, me).map((i) => ['deployPersona', i]);
+      return [['deployPersona', deployOrder(G, me)[0]]];
     }
 
     case 'clashOrder': {
@@ -63,7 +63,7 @@ export function candidateMoves(state, me) {
       const lead = (i) => sideInf(G, i, me) - sideInf(G, i, opp);
       // Resolve first the end platform where I am doing better: captures there happen before the opponent can react.
       const dir = lead(0) >= lead(2) ? 'LEFT_TO_RIGHT' : 'RIGHT_TO_LEFT';
-      return [['chooseClashOrder', dir], ['chooseClashOrder', 'LEFT_TO_RIGHT']];
+      return [['chooseClashOrder', dir]];
     }
 
     case 'content': {

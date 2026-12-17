@@ -9,8 +9,9 @@ const esc = (s = '') => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<
 const portrait = (window.__portrait = new Set()); // platform art files that are portrait; shown rotated to landscape
 const CARD_BACK = 'art/card-back.webp'; // put your own at public/art-web/card-back.webp
 const CARD_BACK_FALLBACK = 'art/card-back.svg'; // used until that file exists
-const url = (p) => p.split('/').map(encodeURIComponent).join('/'); // handles spaces and ' ! , in names
+const url = (p = '') => String(p).split('/').map(encodeURIComponent).join('/'); // handles spaces and ' ! , in names
 const img = (src, cls = '') => {
+  if (!src) return `<img class="${cls}" style="visibility:hidden" alt="">`;
   const fail = src === CARD_BACK ? `this.onerror=null;this.src='${CARD_BACK_FALLBACK}'` : "this.style.visibility='hidden'";
   return `<img class="${cls}" src="${url(src)}" alt="" onerror="${fail}">`;
 };
@@ -233,7 +234,9 @@ function startGame() {
       const myTurnNow = ctx.currentPlayer === playerID, top = me.platformCards[0];
       $('deckpick').innerHTML = `<h2>Put down the platforms</h2><p class="meta">The first player puts down a platform, then the second player, then the first player again, until 3 platforms are on the field. Each platform is drawn at random from your platform deck; you choose which empty slot it goes in.</p>` +
         (myTurnNow && top
-          ? `<div class="opts"><div class="opt on">${img(top.art, 'optimg')}<span><b>Your platform: ${esc(top.name)}</b><br><small>${top.threshold || '?'} 🌠 · ${(top.subValue || 0).toLocaleString()} subs</small></span></div></div><p class="meta">Choose an empty slot on the field below.</p>`
+          ? (top.hidden || !top.name
+              ? `<div class="opts"><div class="opt on">${img(CARD_BACK, 'optimg')}<span><b>Face-down platform</b><br><small>${me.platformCards.length} card${me.platformCards.length === 1 ? '' : 's'} left in your platform deck</small></span></div></div><p class="meta">Choose an empty slot on the field below.</p>`
+              : `<div class="opts"><div class="opt on">${img(top.art, 'optimg')}<span><b>Your platform: ${esc(top.name)}</b><br><small>${top.threshold || '?'} 🌠 · ${(top.subValue || 0).toLocaleString()} subs</small></span></div></div><p class="meta">Choose an empty slot on the field below.</p>`)
           : '<p>Waiting for your opponent to put down a platform…</p>');
     } else if (phase === 'mulligan') {
       $('deckpick').innerHTML = me.mulliganDone
