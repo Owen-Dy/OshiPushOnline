@@ -55,7 +55,7 @@ test('Sweaty Tomboy and Timeline B reveal the top card and reorder the top three
     assert.ok(fx(name, 'topCostStars').length);
     assert.equal(fx(name, 'reorderTop')[0].count, 3);
   }
-  assert.equal(fx('Timeline B', 'reorderTop')[0].draw, 1);
+  assert.equal(fx('Timeline B', 'reorderTop')[0].drawOptional, true);
 });
 
 test('LineChu premium Upgrades grant the correct bonus and protect face-up Premium Content', () => {

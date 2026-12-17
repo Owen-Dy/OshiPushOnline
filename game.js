@@ -21,6 +21,16 @@ const setupPlayer = (G, id, deck, random) => {
 };
 
 const other = (pId) => (pId === '0' ? '1' : '0');
+const turnOrder = (G) => [G.firstPlayer, other(G.firstPlayer)];
+const gameEnded = (G) => !!G.loser || G.players['0'].subs >= WIN_SUBS || G.players['1'].subs >= WIN_SUBS;
+const drawCards = (G, who, n = 1) => {
+  for (let i = 0; i < n; i++) {
+    if (gameEnded(G)) return;
+    const drawn = G.players[who].deck.shift();
+    if (!drawn) { G.loser = who; return; }
+    G.players[who].hand.push(drawn);
+  }
+};
 
 // ---- Content card abilities live in card.effects (see card-effects.js). Helpers to read them. ----
 // Rules of the Platform card in slot idx (see card-effects.js): platformReward, platformStars, blockPlay, costReduce, onPlayHere, onPersonaMoveHere.
@@ -31,7 +41,8 @@ export const premiumOf = (c) => (c?.effects || []).find((fx) => fx.type === 'pre
 export const isFaceUpPremium = (c) => !!premiumOf(c) && !c.faceDown;
 const hasFaceUpPremium = (G, id, idx) => (idx === undefined ? G.platforms : [G.platforms[idx]]).some((pl) => pl.cards[id].some(isFaceUpPremium));
 const FACE_DOWN_STARS = 3;
-const genreIs = (c, genre) => normKey(c.genre) === normKey(genre);
+const cardCostInPlay = (c) => (c?.faceDown ? 2 : c?.cost || 0);
+const genreIs = (c, genre) => !c?.faceDown && normKey(c.genre) === normKey(genre);
 // An Independent platform is one with no rules text on it.
 const isIndependent = (G, idx) => !(G.platforms[idx]?.card?.text || '').trim();
 const dominating = (G, id, idx) => G.platforms[idx].cards[id].length > G.platforms[idx].cards[other(id)].length; // more Content than the opponent here
@@ -77,7 +88,7 @@ const cardBonus = (G, idx, owner, c) => {
     if (w.contentEverywhere && !G.platforms.every((pl) => pl.cards[owner].length > 0)) continue; // Casual Misogyny
     let n = 1;
     if (fx.per === 'hand') n = G.players[owner].hand.length;
-    else if (fx.per === 'otherCheapContent') n = p.cards[owner].filter((o) => o.id !== c.id && o.cost <= (fx.costMax ?? 3)).length;
+    else if (fx.per === 'otherCheapContent') n = p.cards[owner].filter((o) => o.id !== c.id && cardCostInPlay(o) <= (fx.costMax ?? 3)).length;
     else if (fx.per === 'otherContentHere') n = p.cards[owner].filter((o) => o.id !== c.id).length; // Crystal Dragon Memories
     else if (fx.per === 'trash') n = G.players[owner].trash.length; // Hot Sauce Karaoke
     else if (fx.per === 'oppHand') n = G.players[opp].hand.length; // Toilet Swimmer
@@ -94,7 +105,7 @@ const cardBonus = (G, idx, owner, c) => {
     const auraSources = [...p.cards[oid], activePersona(G, oid)];
     for (const a of auraSources) for (const fx of fxOf(a, 'aura')) {
     if (fx.when?.personaHere && locOfPersona(G, oid) !== idx) continue;
-    if (fx.costMax !== undefined && c.cost > fx.costMax) continue;
+    if (fx.costMax !== undefined && cardCostInPlay(c) > fx.costMax) continue;
     if (fx.affects === 'otherAll' && a.id !== c.id) total += fx.amount;
     else if (fx.affects === 'opp' && oid !== owner) total += fx.amount;
     else if (fx.affects === 'otherOwn' && oid === owner && a.id !== c.id) total += fx.amount;
@@ -102,13 +113,19 @@ const cardBonus = (G, idx, owner, c) => {
   }
   return total;
 };
-// The ⭐ a Content card gives right now (printed + this-round changes + its own and other cards' text).
+// The ⭐ a Content card gives right now (printed + modifiers + set values applied last).
+// Note: Exhausting a card does not stop it from contributing Influence (Rule 8.10.5).
 export const starsOf = (G, idx, owner, c) => {
-  if (c.exhausted) return 0; // Exhaust: set to 0, and nothing changes it until the next round starts
-  const p = G.platforms[idx];
-  // Cinema Date: during the clash here, while its owner is Dominating, the opposing Content gives no ⭐.
-  if (clashingNow(G) === idx && p.cards[other(owner)].some((o) => fxOf(o, 'oppZeroWhenDominating').length) && dominating(G, other(owner), idx)) return 0;
-  return Math.max(0, (c.faceDown ? FACE_DOWN_STARS : c.inf) + (c.mod || 0) + cardBonus(G, idx, owner, c));
+  if (c.clashSetInf !== undefined) return Math.max(0, c.clashSetInf);
+  if (c.setInf !== undefined) return Math.max(0, c.setInf);
+  const perSet = fxOf(c, 'selfStarsPersona')[0];
+  if (perSet) {
+    const w = perSet.when || {};
+    if (!w.faceUpPremiumHere || hasFaceUpPremium(G, owner, idx)) return Math.max(0, (perSet.amount || 1) * personaStarsOf(G, owner));
+  }
+  const base = (c.faceDown ? FACE_DOWN_STARS : c.inf) + (c.mod || 0) + cardBonus(G, idx, owner, c);
+  const mult = c.doublePrint ? (c.faceDown ? FACE_DOWN_STARS : c.inf) : 0; // Brother Lover doubles printed (or face-down base) Influence
+  return Math.max(0, base + mult);
 };
 
 // Kickback: a reward you get when you LOSE a clash at the platform this Content card is on.
@@ -136,18 +153,22 @@ const leaveCard = (G, owner, idx, card, dest = 'trash') => {
     }
   }
   const [c] = arr.splice(k, 1);
-  delete c.mod; delete c.clashMod; delete c.used; delete c.faceDown; delete c.exhausted;
+  delete c.mod; delete c.clashMod; delete c.setInf; delete c.clashSetInf; delete c.doublePrint; delete c.used; delete c.faceDown; delete c.exhausted; delete c.flipMet; delete c.clashReward; delete c.clashRewardText;
   const pl = G.players[owner];
   if (dest === 'hand') pl.hand.push(c); else if (dest === 'deckTop') pl.deck.unshift(c); else if (dest === 'deckBottom') pl.deck.push(c); else pl.trash.push(c);
   return true;
 };
 // Deleting goes through here so Rent Free (can't be deleted) and Puzzle Hand Cam (returns to hand instead) work everywhere.
 // `by` = the player whose effect deletes it (Pro Gamer protects a player's other Content from an OPPOSING player's effects).
-const deleteCard = (G, owner, idx, card, by) => {
-  if (fxOf(card, 'undeletable').length && G.platforms.every((pl) => pl.cards[owner].length > 0)) return false;
+const isCardDeletable = (G, owner, idx, card, by, everywhere = G.platforms.every((pl) => pl.cards[owner].length > 0)) => {
+  if (fxOf(card, 'undeletable').length && everywhere) return false;
   if (by !== undefined && by !== owner && G.platforms[idx].cards[owner].some((o) => o.id !== card.id && fxOf(o, 'protectOthers').length)) return false;
   if (by !== undefined && by !== owner && premiumOf(card) && G.personaLocations[owner] === idx &&
       fxOf(activePersona(G, owner), 'protectPremiumHere').length > 0) return false;
+  return true;
+};
+const deleteCard = (G, owner, idx, card, by, everywhere) => {
+  if (!isCardDeletable(G, owner, idx, card, by, everywhere)) return false;
   const back = fxOf(card, 'returnInsteadOfDelete')[0]; // to: 'deckTop' (Horror Game Stream); otherwise it goes back to its owner's hand
   return leaveCard(G, owner, idx, card, back ? back.to || 'hand' : 'trash');
 };
@@ -156,7 +177,7 @@ const deleteCard = (G, owner, idx, card, by) => {
 const passiveHolds = (G, id, idx, cond) => {
   const player = G.players[id], content = G.platforms[idx].cards[id];
   if (cond.bitsEq !== undefined) return player.bits === cond.bitsEq;
-  if (cond.contentAtLeast !== undefined) return content.filter((c) => cond.costMax === undefined || c.cost <= cond.costMax).length >= cond.contentAtLeast;
+  if (cond.contentAtLeast !== undefined) return content.filter((c) => cond.costMax === undefined || cardCostInPlay(c) <= cond.costMax).length >= cond.contentAtLeast;
   if (cond.contentExactly !== undefined) return content.length === cond.contentExactly;
   if (cond.handAtLeast !== undefined) return player.hand.length >= cond.handAtLeast;
   return false;
@@ -186,27 +207,30 @@ const passiveBonus = (G, id, idx) => {
   return total;
 };
 // "Play with the top card of your deck revealed" (La Avispa Nectarina and her Upgrades) shows the top card to both players for as long as
-// that Persona/Upgrade is in play. An effect that reveals the top card and leaves it there (Be More Cultured) shows it until it leaves the top
-// or the round ends. While a card is the revealed top card, a card that says so (AVId Gummy Worm Enjoyer) can be played from there for free.
-export const isTopRevealed = (G, id) => {
-  const p = G.players[id];
-  return fxOf(activePersona(G, id), 'revealTop').length > 0 || (p.topShown !== undefined && p.topShown === p.deck[0]?.id);
-};
+// that Persona/Upgrade is in play.
+export const isTopRevealed = (G, id) => fxOf(activePersona(G, id), 'revealTop').length > 0;
 export const canPlayFromTop = (G, id, card) => !!card && G.players[id].deck[0]?.id === card.id && isTopRevealed(G, id) && fxOf(card, 'playFromTop').length > 0;
-// The ⭐ a player's Persona has right now, on whichever platform it stands (0 if it has not been deployed).
+// The ⭐ a player's Persona has right now, on whichever platform it stands (or Studio).
 const personaStarsOf = (G, id) => {
   const loc = G.personaLocations[id];
-  return loc == null || G.platforms[loc].pexh?.[id] ? 0 : Math.max(0, (activePersona(G, id)?.inf || 0) + passiveBonus(G, id, loc) + platformBonus(G, loc, id) + G.platforms[loc].pmods[id]);
+  if (loc == null) return Math.max(0, Number(activePersona(G, id)?.inf) || 0);
+  const p = G.platforms[loc];
+  if (p.clashPersonaSet?.[id] !== undefined) return Math.max(0, p.clashPersonaSet[id]);
+  if (p.personaSet?.[id] !== undefined) return Math.max(0, p.personaSet[id]);
+  return Math.max(0, (activePersona(G, id)?.inf || 0) + passiveBonus(G, id, loc) + platformBonus(G, loc, id) + p.pmods[id]);
 };
 // Stars `id` has on platform `idx`: persona (stars + passives + this-round changes) plus Content and Action cards.
 export const sideInf = (G, idx, id) => {
   const p = G.platforms[idx];
-  const persona = G.personaLocations[id] === idx && !p.pexh?.[id] ? Math.max(0, (activePersona(G, id)?.inf || 0) + passiveBonus(G, id, idx) + platformBonus(G, idx, id) + p.pmods[id] + (G.players[id].nextClashStars || 0)) : 0;
-  const content = p.cards[id].reduce((t, c) => t + starsOf(G, idx, id, c), 0); // c.mod: stars added this round; plus the card's own text
+  const persona = G.personaLocations[id] === idx ? personaStarsOf(G, id) : 0;
+  // Cinema Date: during the clash here, while its owner is Dominating, opposing Content doesn't contribute Influence (Rule 8.6.13).
+  const cinemaBlocked = clashingNow(G) === idx && p.cards[other(id)].some((o) => fxOf(o, 'oppZeroWhenDominating').length) && dominating(G, other(id), idx);
+  const content = cinemaBlocked ? 0 : p.cards[id].reduce((t, c) => t + starsOf(G, idx, id, c), 0);
   // "While you are Dominating this Platform: you gain +3 ⭐ at each adjacent Platform" (Vaseline On Toast): LEFT-CENTER-RIGHT are neighbours in a row
   let adjacent = 0;
   for (const j of [idx - 1, idx + 1]) if (j >= 0 && j <= 2) for (const c of G.platforms[j].cards[id]) for (const fx of fxOf(c, 'adjacentStars')) if (!fx.when?.dominating || dominating(G, id, j)) adjacent += fx.amount;
-  return persona + Math.max(0, p.mods[id] + content + adjacent + p.actions[id].reduce((t, c) => t + c.inf, 0));
+  const clashPlayerBonus = clashingNow(G) === idx ? (G.players[id].nextClashStars || 0) : 0;
+  return persona + Math.max(0, p.mods[id] + content + adjacent + clashPlayerBonus + p.actions[id].reduce((t, c) => t + c.inf, 0));
 };
 
 // "While you have at least 1 Content card on every Platform: your Persona gains +5 ⭐ on this Platform" (Pippa's Quarters)
@@ -221,9 +245,9 @@ const applyPlatformCard = (p, card, owner) => {
   if (owner !== undefined) p.cardOwner = owner;
   if (!p.slot) p.slot = p.name; // remember LEFT / CENTER / RIGHT
   p.name = card.name;
-  p.type = card.tags || card.genre || p.type;
-  p.threshold = card.threshold || p.threshold;
-  p.subValue = card.subValue || p.subValue;
+  p.type = card.tags || card.genre || '';
+  p.threshold = card.threshold || 0;
+  p.subValue = card.subValue || 0;
   p.card = { id: card.id, name: card.name, art: card.art, text: card.text, effects: card.effects || [] };
 };
 
@@ -232,13 +256,13 @@ const applyPlatformCard = (p, card, owner) => {
 // (Only real gains count: winning a clash, gain/steal effects. The reaction itself never triggers another reaction.)
 let POP_REACTING = false;
 const onPopGained = (G, who, idx) => {
-  if (POP_REACTING) return;
+  if (POP_REACTING || gameEnded(G)) return;
   POP_REACTING = true;
   try {
     const owner = other(who);
     G.platforms.forEach((pl, j) => {
       for (const c of [...pl.cards[owner]]) for (const fx of fxOf(c, 'onOppPopGain')) {
-        if (popBlocked(G, j, owner)) continue;
+        if (gameEnded(G) || popBlocked(G, j, owner)) continue;
         pl.pop[owner] += fx.amount || 1;
         captureIfReady(G, j, owner);
       }
@@ -247,91 +271,205 @@ const onPopGained = (G, who, idx) => {
 };
 const captureIfReady = (G, idx, id) => {
   const p = G.platforms[idx];
-  if (p.pop[id] < p.threshold) return false;
+  if (!p.card || p.pop[id] < p.threshold) return false;
   const loser = other(id);
-  for (const fx of platformFx(G, idx, 'onCaptured')) {
-    if (fx.mill) for (const who of ['0', '1']) G.players[who].trash.push(...G.players[who].deck.splice(0, fx.mill));
-  }
-  G.players[id].subs += p.subValue;
-  G.players[loser].bits += p.pop[loser]; // loser compensation
+  const capturedCard = p.card;
+  const subValue = p.subValue;
+  if (G.clashPending && G.clashPending.idx === idx) G.clashPending.capturedInRewards = true;
+  // 9.6.3.a-b: Move captured Platform to Subscribers Zone (leaves play) and add Subscriber value.
+  p.card = null;
+  p.cardOwner = undefined;
+  G.players[id].subs += subValue;
+  // 9.6.3.c & 11.2.4: Check whether the capturing player has won; if so, stop capture steps immediately.
+  if (G.players[id].subs >= WIN_SUBS) return true;
+  // 9.6.3.d-e: Convert other players' Popularity into Bits and remove all Popularity.
+  G.players[loser].bits += p.pop[loser];
   p.pop = { 0: 0, 1: 0 };
-  for (const owner of ['0', '1']) { // Content on a captured platform goes to its owner's Trash; Rent Free stays in play
-    const everywhere = G.platforms.every((pl) => pl.cards[owner].length > 0);
-    for (const c of [...p.cards[owner]]) if (!(fxOf(c, 'undeletable').length && everywhere)) leaveCard(G, owner, idx, c, 'trash');
+  // 9.6.3.f: Delete all Content in First Player order (honoring undeletable and replacement effects).
+  const everywhere = { 0: G.platforms.every((pl) => pl.cards['0'].length > 0), 1: G.platforms.every((pl) => pl.cards['1'].length > 0) };
+  for (const owner of turnOrder(G)) {
+    for (const c of [...p.cards[owner]]) {
+      if (fxOf(c, 'undeletable').length && everywhere[owner]) continue;
+      deleteCard(G, owner, idx, c, undefined, everywhere[owner]);
+    }
   }
-  // The captured platform is replaced by a random card from the side deck of the player who did NOT get the subscribers
-  // (the side decks are shuffled when the game starts, so the top card is a random one). With none left, it stays.
+  // 9.6.3.g: Return Personas, Upgrades, and Cameos on this Platform to their controllers' Studios.
+  for (const pid of turnOrder(G)) {
+    if (G.personaLocations[pid] === idx) G.personaLocations[pid] = null;
+  }
+  // 9.7.5-6: Clear all old Platform state/memory before replacing.
+  p.mods = { 0: 0, 1: 0 }; p.clashMods = { 0: 0, 1: 0 };
+  p.pmods = { 0: 0, 1: 0 }; p.clashPmods = { 0: 0, 1: 0 };
+  p.personaSet = {}; p.clashPersonaSet = {};
+  p.pexh = { 0: false, 1: false };
+  p.playedHere = { 0: 0, 1: 0 }; p.actionsPlayed = { 0: 0, 1: 0 };
+  p.forceWin = null; p.noPop = { 0: false, 1: false }; p.lockContent = { 0: false, 1: false };
+  p.used = {};
+  for (const fx of fxOf(capturedCard, 'onCaptured')) {
+    if (fx.mill) for (const who of turnOrder(G)) G.players[who].trash.push(...G.players[who].deck.splice(0, fx.mill));
+  }
+  // 9.6.3.h & 9.7.2-4: Replace captured Platform from loser's Platform Deck; if empty, leave slot empty.
   const next = G.players[loser].platformCards.shift();
   if (next) applyPlatformCard(p, next, loser);
+  else {
+    p.name = p.slot || p.name;
+    p.type = '';
+    p.threshold = 0;
+    p.subValue = 0;
+  }
   return true;
 };
 
-// Resolve the clash on one platform: compare stars, award popularity, Clash Reward, captures.
-function resolveOne(G, idx) {
+// Clash resolution state machine: follows 6.9.1 (determine winner -> Clash Rewards/Kickbacks in First Player order -> normal Pop gain -> capture -> end Clash).
+function startClashResolution(G, idx, events) {
   const p = G.platforms[idx];
   const sum = (id) => sideInf(G, idx, id);
   const entry = { name: p.name, inf: { 0: sum('0'), 1: sum('1') }, winner: null, captured: false, pop: null };
   // A Blue Butterfly reward applies to exactly the next clash of the round. Its stars are included above.
   for (const id of ['0', '1']) G.players[id].nextClashStars = 0;
 
-  if (p.forceWin || entry.inf[0] !== entry.inf[1]) {
-    const winner = p.forceWin || (entry.inf[0] > entry.inf[1] ? '0' : '1'); // forceWin: "you win this clash" (Pinata, Bonus Three Inches)
-    // Scary Yandere Roleplay: gain 1 🌠 per card in your opponents' hands instead of 1. Year 0 Science: the loser's side can stop the gain.
-    let gain = 1;
-    if (p.cards[winner].some((c) => fxOf(c, 'popReplace').length)) gain = G.players[other(winner)].hand.length;
-    // Bathing Suit Outfit: you may gain the 🌠 on one of these other platforms instead (you choose where, once the clash is done)
-    const redirect = [0, 1, 2].filter((j) => j !== idx && !popBlocked(G, j, winner) && G.platforms[j].cards[winner].some((c) => fxOf(c, 'popRedirect').length));
-    if (!popBlocked(G, idx, winner)) {
-      if (redirect.length) {
+  if (!p.forceWin && entry.inf[0] === entry.inf[1]) {
+    entry.pop = { ...p.pop };
+    G.clashLog.push(entry);
+    endClashBuffs(G);
+    G.clashIndex += 1;
+    G.passed = { 0: false, 1: false };
+    updateFlipConditions(G);
+    return false;
+  }
+
+  const winner = p.forceWin || (entry.inf[0] > entry.inf[1] ? '0' : '1');
+  const loser = other(winner);
+  entry.winner = winner;
+  G.clashPending = { stage: 'rewards', idx, winner, entry, capturedInRewards: false };
+
+  // 6.4.3 & 6.4.6 & 6.9.1.d: Resolve Clash Rewards and Kickbacks in First Player order BEFORE normal Popularity gain.
+  for (const pid of turnOrder(G)) {
+    if (gameEnded(G)) break;
+    if (pid === winner) {
+      const per = activePersona(G, winner);
+      const printed = per?.clashReward ? { effects: per.clashReward, text: per.clashRewardText } : fxOf(per, 'clashReward')[0];
+      if (printed && G.personaLocations[winner] === idx) {
+        for (const fx of printed.effects) { if (gameEnded(G)) break; applyEffect(G, winner, idx, fx, { roundBuff: true }); }
+        entry.reward = printed.text || '';
+        entry.rewardBy = per.name;
+      }
+      const given = G.personaLocations[winner] === idx ? G.roundRewards?.[winner] || [] : [];
+      for (const r of given) {
+        for (const fx of r.effects) { if (gameEnded(G)) break; applyEffect(G, winner, idx, fx, { source: r.source, roundBuff: true }); }
+        entry.reward = [entry.reward, `${r.source}: ${r.text}`].filter(Boolean).join(' ');
+        entry.rewardBy = per?.name;
+      }
+      const granted = [];
+      for (const r of platformFx(G, idx, 'platformReward')) {
+        if (gameEnded(G) || !conditionHolds(G, winner, idx, r.if)) continue;
+        for (const fx of r.effects) { if (gameEnded(G)) break; applyEffect(G, winner, idx, fx, { source: p.name, roundBuff: true }); }
+        granted.push(`${p.name}: ${r.text || ''}`);
+      }
+      for (const c of [...p.cards[winner]]) {
+        if (gameEnded(G)) break;
+        const rewards = [];
+        if (c.clashReward) rewards.push({ effects: c.clashReward, text: c.clashRewardText });
+        for (const r of fxOf(c, 'clashReward')) if (conditionHolds(G, winner, idx, r.if)) rewards.push(r);
+        for (const r of rewards) {
+          for (const fx of r.effects) { if (gameEnded(G)) break; applyEffect(G, winner, idx, fx, { source: c.name, self: c, roundBuff: true }); }
+          granted.push(`${c.name}: ${r.text || ''}`);
+        }
+      }
+      if (granted.length) entry.cardRewards = granted;
+    } else {
+      const kick = p.cards[loser].reduce((t, c) => t + kickbackFor(G, loser, c), 0);
+      if (kick) { G.players[loser].bits += kick; entry.kickback = kick; entry.kickbackBy = loser; }
+    }
+  }
+  for (const id of turnOrder(G)) {
+    for (const c of [...p.cards[id]]) if (fxOf(c, 'returnOnClashWin').length) leaveCard(G, id, idx, c, 'hand');
+  }
+  updateFlipConditions(G);
+  return continueClashResolution(G, events);
+}
+
+function pendingClashPause(G) {
+  return G.choices.length > 0 || discardNeed(G, '0', false) > 0 || discardNeed(G, '1', false) > 0;
+}
+
+function continueClashResolution(G, events) {
+  if (!G.clashPending) return false;
+  if (gameEnded(G)) { G.clashPending = null; return false; }
+  if (pendingClashPause(G)) {
+    const needPlayer = G.choices[0]?.player || (discardNeed(G, G.firstPlayer, false) > 0 ? G.firstPlayer : other(G.firstPlayer));
+    events?.endTurn?.({ next: needPlayer });
+    return true;
+  }
+  const { stage, idx, winner, entry } = G.clashPending;
+  const p = G.platforms[idx];
+
+  if (stage === 'rewards') {
+    G.clashPending.stage = 'pop';
+    // 6.4.8 & 6.9.7: If Clash Rewards/Kickbacks already captured the Platform, skip normal Popularity gain.
+    if (!G.clashPending.capturedInRewards && p.card) {
+      let gain = 1;
+      if (p.cards[winner].some((c) => fxOf(c, 'popReplace').length)) gain = G.players[other(winner)].hand.length;
+      const blockedHere = popBlocked(G, idx, winner);
+      const redirect = [0, 1, 2].filter((j) => j !== idx && G.platforms[j].card && !popBlocked(G, j, winner) && G.platforms[j].cards[winner].some((c) => fxOf(c, 'popRedirect').length));
+      if (gain > 0 && redirect.length) {
         const bsc = G.platforms[redirect[0]].cards[winner].find((c) => fxOf(c, 'popRedirect').length);
-        pushChoice(G, { actor: winner, player: winner, idx, source: bsc.name, kind: 'platform', options: platformOptions(G, [idx, ...redirect]),
-          prompt: `${bsc.name}: you won the clash at ${p.name}. Where do you gain the 🌠?`, action: { do: 'bathPop', gain } });
-      } else { p.pop[winner] += gain; onPopGained(G, winner, idx); }
-    }
-    entry.winner = winner;
-    // Kickback: the loser's Content cards here pay out for losing the clash.
-    const loser = other(winner);
-    const kick = p.cards[loser].reduce((t, c) => t + kickbackFor(G, loser, c), 0);
-    if (kick) { G.players[loser].bits += kick; entry.kickback = kick; entry.kickbackBy = loser; }
-    // Persona Clash Reward: the persona's owner won the clash on the platform where the persona is.
-    const per = activePersona(G, winner);
-    const printed = per?.clashReward ? { effects: per.clashReward, text: per.clashRewardText } : fxOf(per, 'clashReward')[0]; // Mrs. Worldwide's is written by hand
-    if (printed && G.personaLocations[winner] === idx) {
-      for (const fx of printed.effects) applyEffect(G, winner, idx, fx);
-      entry.reward = printed.text || '';
-      entry.rewardBy = per.name;
-    }
-    // Clash Rewards a card gave the persona for this round (I'll Crush You!). Same trigger as the printed one.
-    const given = G.personaLocations[winner] === idx ? G.roundRewards?.[winner] || [] : [];
-    for (const r of given) {
-      for (const fx of r.effects) applyEffect(G, winner, idx, fx, { source: r.source });
-      entry.reward = [entry.reward, `${r.source}: ${r.text}`].filter(Boolean).join(' ');
-      entry.rewardBy = per?.name;
-    }
-    const granted = [];
-    for (const r of platformFx(G, idx, 'platformReward')) { // the Platform's own Clash Reward goes to whoever won the clash here
-      if (!conditionHolds(G, winner, idx, r.if)) continue;
-      for (const fx of r.effects) applyEffect(G, winner, idx, fx, { source: p.name });
-      granted.push(`${p.name}: ${r.text || ''}`);
-    }
-    for (const c of [...p.cards[winner]]) {
-      const rewards = [];
-      if (c.clashReward) rewards.push({ effects: c.clashReward, text: c.clashRewardText }); // given by an Action (Sponsorship)
-      for (const r of fxOf(c, 'clashReward')) if (conditionHolds(G, winner, idx, r.if)) rewards.push(r); // printed on the card
-      for (const r of rewards) {
-        for (const fx of r.effects) applyEffect(G, winner, idx, fx, { source: c.name, self: c });
-        granted.push(`${c.name}: ${r.text || ''}`);
+        const opts = blockedHere ? redirect : [idx, ...redirect];
+        pushChoice(G, {
+          actor: winner, player: winner, idx, source: bsc.name, kind: 'platform', options: platformOptions(G, opts),
+          min: blockedHere ? 0 : 1, max: 1,
+          prompt: `${bsc.name}: you won the clash at ${p.name}. Where do you gain the 🌠?`, action: { do: 'bathPop', gain },
+        });
+        events?.endTurn?.({ next: winner });
+        return true;
+      } else if (!blockedHere && gain > 0) {
+        p.pop[winner] += gain;
+        onPopGained(G, winner, idx);
       }
     }
-    for (const id of ['0', '1']) for (const c of [...p.cards[id]]) if (fxOf(c, 'returnOnClashWin').length) leaveCard(G, id, idx, c, 'hand'); // Bad Pick Up Lines: when a player wins a clash here, it goes back to its owner's hand
-    if (granted.length) entry.cardRewards = granted;
-    entry.pop = { ...p.pop };
-    entry.captured = captureIfReady(G, idx, winner);
-    if (entry.captured && G.platforms[idx].name !== entry.name) entry.replacedBy = G.platforms[idx].name;
-  } else {
-    entry.pop = { ...p.pop };
+    if (gameEnded(G)) { G.clashPending = null; return false; }
+    if (pendingClashPause(G)) {
+      const needPlayer = G.choices[0]?.player || (discardNeed(G, G.firstPlayer, false) > 0 ? G.firstPlayer : other(G.firstPlayer));
+      events?.endTurn?.({ next: needPlayer });
+      return true;
+    }
   }
-  return entry;
+
+  // Finalize step f & g: capture check, log, clear clash buffs, advance clashIndex.
+  entry.pop = { ...p.pop };
+  const cap = G.clashPending.capturedInRewards || captureIfReady(G, idx, winner);
+  entry.captured = cap;
+  if (cap && G.platforms[idx].card && G.platforms[idx].name !== entry.name) entry.replacedBy = G.platforms[idx].name;
+  G.clashLog.push(entry);
+  G.clashPending = null;
+  endClashBuffs(G);
+  G.clashIndex += 1;
+  G.passed = { 0: false, 1: false };
+  updateFlipConditions(G);
+  return false;
+}
+
+function advanceClashes(G, events) {
+  if (G.clashPending && continueClashResolution(G, events)) return;
+  while (G.clashIndex < 3 && !gameEnded(G)) {
+    startOfClash(G, G.clashSequence[G.clashIndex]);
+    updateFlipConditions(G);
+    if (gameEnded(G)) return;
+    if (pendingClashPause(G)) {
+      const needPlayer = G.choices[0]?.player || (discardNeed(G, G.firstPlayer, false) > 0 ? G.firstPlayer : other(G.firstPlayer));
+      events?.endTurn?.({ next: needPlayer });
+      return;
+    }
+    const first = G.firstPlayer, second = other(first);
+    if (skippable(G, first) && skippable(G, second)) {
+      G.passed = { 0: true, 1: true };
+      if (startClashResolution(G, G.clashSequence[G.clashIndex], events)) return;
+      continue;
+    }
+    if (skippable(G, first)) { G.passed[first] = true; events?.endTurn?.({ next: second }); return; }
+    events?.endTurn?.({ next: first });
+    return;
+  }
 }
 
 // The persona's current card: the most recent Upgrade played on it, or the base Persona card.
@@ -344,8 +482,7 @@ const activePersona = (G, id) => {
   const loc = G.personaLocations?.[id];
   const opp = other(id);
   const opposingBeko = G.players?.[opp]?.cameo?.effects?.some((fx) => fx.type === 'negateOppPersona') && loc != null && G.personaLocations?.[opp] === loc;
-  // Beko Genning suppresses the opposing Persona/Upgrade's abilities, not the
-  // attached Cameo's own abilities. Cameo stats and effects remain active.
+  // Beko Genning suppresses the opposing Persona/Upgrade's abilities (including printed Clash Rewards), not the attached Cameo's.
   const effects = [...(opposingBeko ? [] : (base.effects || [])), ...(cameo?.effects || [])];
   return {
     ...base,
@@ -354,6 +491,8 @@ const activePersona = (G, id) => {
     effects,
     passives: opposingBeko ? [] : base.passives,
     activate: opposingBeko ? null : base.activate,
+    clashReward: opposingBeko ? null : base.clashReward,
+    clashRewardText: opposingBeko ? '' : base.clashRewardText,
     cameo,
   };
 };
@@ -376,13 +515,13 @@ const conditionHolds = (G, me, idx, cond) =>
     (!cond.oppPersonaHere || (idx != null && G.personaLocations[other(me)] === idx)) && // Queen Status
     (cond.starsLead === undefined || (idx != null && sideInf(G, idx, me) - sideInf(G, idx, other(me)) >= cond.starsLead)));
 
-// Track star buffs applied during the clash phase separately so they end when the clash finishes,
-// while preserving any "this round" buffs applied earlier in the Content phase.
+// Track star buffs applied during a clash separately so they end when the clash finishes,
+// while preserving any "this round" buffs.
 const addPmod = (G, idx, who, delta, roundBuff = false) => {
   if (!delta) return;
   const p = G.platforms[idx];
   p.pmods[who] += delta;
-  if (G.phase === 'clash' && !roundBuff) {
+  if (!roundBuff) {
     p.clashPmods ||= { 0: 0, 1: 0 };
     p.clashPmods[who] += delta;
   }
@@ -390,9 +529,11 @@ const addPmod = (G, idx, who, delta, roundBuff = false) => {
 const addCardMod = (G, card, delta, roundBuff = false) => {
   if (!delta) return;
   card.mod = (card.mod || 0) + delta;
-  if (G.phase === 'clash' && !roundBuff) card.clashMod = (card.clashMod || 0) + delta;
+  if (!roundBuff) card.clashMod = (card.clashMod || 0) + delta;
 };
 const clearCardClashMod = (card) => {
+  delete card.clashSetInf;
+  delete card.doublePrint;
   if (!card.clashMod) return;
   card.mod = (card.mod || 0) - card.clashMod;
   if (!card.mod) delete card.mod;
@@ -407,16 +548,18 @@ const endClashBuffs = (G) => {
     }
     pl.clashPmods = { 0: 0, 1: 0 };
     pl.clashMods = { 0: 0, 1: 0 };
+    pl.clashPersonaSet = {};
   }
+  G.clashActionsPlayed = { 0: 0, 1: 0 };
   G.actionLock = { 0: false, 1: false };
   for (const id of ['0', '1']) if (G.roundRewards?.[id]) G.roundRewards[id] = G.roundRewards[id].filter((r) => !r.clashOnly);
 };
 
 const applyEffect = (G, me, idx, fx, extra) => {
-  if (!conditionHolds(G, me, idx, fx.if)) return;
-  if (CHOICE_EFFECTS.includes(fx.type)) { startChoice(G, me, idx, fx, extra); return; }
+  if (gameEnded(G) || !conditionHolds(G, me, idx, fx.if)) return;
+  const roundBuff = fx.duration === 'round' || !!extra?.roundBuff;
+  if (CHOICE_EFFECTS.includes(fx.type)) { startChoice(G, me, idx, fx, { ...extra, roundBuff }); return; }
   const who = fx.target === 'opponent' ? (me === '0' ? '1' : '0') : me;
-  const roundBuff = !!extra?.roundBuff;
   if (fx.type === 'bits') {
     G.players[who].bits = Math.max(0, G.players[who].bits + fx.amount);
   } else if (fx.type === 'bitsPerContentHere') {
@@ -431,11 +574,11 @@ const applyEffect = (G, me, idx, fx, extra) => {
     if (fx.perOppHand) amt += fx.perOppHand * G.players[other(who)].hand.length; // Intended Flash: per card in your opponents' hands
     if (loc !== null && (who === me || idx == null || loc === idx)) addPmod(G, loc, who, amt, roundBuff); // "opposing" = the platform your Persona is on
   } else if (fx.type === 'personaInfSet') {
-    // Bring the persona's current stars to fx.value; later gains still add on top.
     const loc = G.personaLocations[who];
     if (loc !== null && (who === me || idx == null || loc === idx)) {
       const p = G.platforms[loc];
-      addPmod(G, loc, who, fx.value - Math.max(0, (activePersona(G, who)?.inf || 0) + p.pmods[who]), roundBuff);
+      if (roundBuff) (p.personaSet ||= {})[who] = fx.value;
+      else (p.clashPersonaSet ||= {})[who] = fx.value;
     }
   } else if (fx.type === 'discard') {
     const n = fx.perContentPlatform ? G.platforms.filter((pl) => pl.cards[who].length > 0).length : fx.perContentPlatformMinusOne ? Math.max(0, G.platforms.filter((pl) => pl.cards[who].length > 0).length - 1) : fx.amount;
@@ -445,34 +588,31 @@ const applyEffect = (G, me, idx, fx, extra) => {
     if (fx.perDominating) n = fx.amount * G.platforms.filter((pl, j) => dominating(G, who, j)).length; // Throbbing Egghead
     if (fx.perContentPlatformMinusOne) n = Math.max(0, G.platforms.filter((pl) => pl.cards[who].length > 0).length - 1);
     if (fx.untilHand !== undefined) n = Math.max(0, fx.untilHand - G.players[who].hand.length); // Soulslike Notes: draw until you have N cards
-    for (let i = 0; i < n; i++) {
-      const drawn = G.players[who].deck.shift();
-      if (drawn) G.players[who].hand.push(drawn);
-    }
+    drawCards(G, who, n);
   } else if (fx.type === 'costReduction') {
     // applied when the card is played (see playCost)
   } else if (fx.type === 'contentDiscount') {
     G.players[who].contentDiscount += fx.amount; // the next Content card you play costs this much less
   } else if (fx.type === 'contentInfAll') {
     const amt = fx.personaAmount && nameKey(G.players[me].persona?.name) === nameKey(fx.personaAmount.persona) ? fx.personaAmount.amount : fx.amount;
-    for (const pl of G.platforms) for (const id of ['0', '1']) for (const c of pl.cards[id]) if (normKey(c.genre).startsWith(normKey(fx.genre))) addCardMod(G, c, amt, roundBuff);
+    for (const pl of G.platforms) for (const id of ['0', '1']) for (const c of pl.cards[id]) if (!c.faceDown && normKey(c.genre).startsWith(normKey(fx.genre))) addCardMod(G, c, amt, roundBuff);
   } else if (fx.type === 'deleteContent') {
-    const hit = (c) => (fx.costMin === undefined || c.cost >= fx.costMin) && (!fx.genreNot || normKey(c.genre) !== normKey(fx.genreNot)) && !(fx.excludeSelf && c.id === extra?.self?.id);
+    const hit = (c) => (fx.costMin === undefined || cardCostInPlay(c) >= fx.costMin) && (!fx.genreNot || !genreIs(c, fx.genreNot)) && !(fx.excludeSelf && c.id === extra?.self?.id);
     G.platforms.forEach((pl, i) => {
       if (fx.scope === 'here' && i !== idx) return;
-      for (const id of ['0', '1']) {
+      for (const id of turnOrder(G)) {
         if (fx.owner === 'mine' && id !== me) continue;
         for (const c of pl.cards[id].filter((c) => hit(c) && (fx.starsMax === undefined || starsOf(G, i, id, c) <= fx.starsMax))) deleteCard(G, id, i, c, me); // deleted cards go to their owner's Trash (Vine Boom: starsMax)
       }
     });
   } else if (fx.type === 'returnContent') {
-    for (let i = 0; i < 3; i++) for (const id of ['0', '1']) for (const c of [...G.platforms[i].cards[id]]) leaveCard(G, id, i, c, 'hand');
+    for (let i = 0; i < 3; i++) for (const id of turnOrder(G)) for (const c of [...G.platforms[i].cards[id]]) leaveCard(G, id, i, c, 'hand');
   } else if (fx.type === 'gainPop') {
     const at = fx.atPersona ? G.personaLocations[who] : idx; // atPersona: on your Persona's platform (Friendship Tax)
     if (at == null || popBlocked(G, at, who)) return;
     G.platforms[at].pop[who] += fx.amount;
     captureIfReady(G, at, who);
-    onPopGained(G, who, at);
+    if (fx.amount > 0) onPopGained(G, who, at);
   } else if (fx.type === 'stealPop') {
     if (popBlocked(G, idx, who)) return;
     const p = G.platforms[idx], opp = other(who), n = Math.min(fx.amount, p.pop[opp]);
@@ -484,22 +624,22 @@ const applyEffect = (G, me, idx, fx, extra) => {
     if (extra?.self) addCardMod(G, extra.self, fx.amount, roundBuff); // "this card gains +N ⭐ this round"
   } else if (fx.type === 'bitsPer') {
     G.players[who].bits += fx.amount * G.platforms.filter((pl, j) => pl.cards[who].length > 0 && !(fx.other && j === idx)).length; // per platform where you have Content (other: not counting this one, Blockheads Big Adventure!)
-  } else if (fx.type === 'littleSister') { // each player shuffles their hand and Trash into their deck, then draws 5
-    for (const id of ['0', '1']) { const pl = G.players[id]; pl.deck = shuffled([...pl.deck, ...pl.hand, ...pl.trash]); pl.hand = []; pl.trash = []; }
-    applyEffect(G, me, idx, { type: 'draw', target: 'self', amount: fx.amount || 5 });
-    applyEffect(G, me, idx, { type: 'draw', target: 'opponent', amount: fx.amount || 5 });
+  } else if (fx.type === 'littleSister') { // each player shuffles their hand and Trash into their deck, then draws 5 in First Player order
+    for (const id of turnOrder(G)) { const pl = G.players[id]; pl.deck = shuffled([...pl.deck, ...pl.hand, ...pl.trash]); pl.hand = []; pl.trash = []; }
+    for (const id of turnOrder(G)) drawCards(G, id, fx.amount || 5);
   } else if (fx.type === 'losePop') {
     const p = G.platforms[idx]; p.pop[who] = Math.max(0, p.pop[who] - fx.amount); // Single Life: remove 🌠 (not a steal)
   } else if (fx.type === 'lockContent') {
     (G.platforms[idx].lockContent ||= { 0: false, 1: false })[who] = true; // Against TOS: they can't play Content here this round
   } else if (fx.type === 'winClash') {
     if (!G.platforms[idx].forceWin) G.platforms[idx].forceWin = me; // you win the clash on this platform, whatever the ⭐
+    if (G.phase === 'clash' && clashingNow(G) === idx) G.immediateWin = idx;
   } else if (fx.type === 'noPopThisClash') {
     (G.platforms[idx].noPop ||= { 0: false, 1: false })[other(me)] = true; // Boymode: your opponent can't gain 🌠 from this clash
   } else if (fx.type === 'discardOppDraw') {
     const o = other(me), n = Math.min(fx.amount, G.players[o].hand.length); // Remove Ball-Jointed Head: they discard, you draw one per card discarded
     requireDiscard(G, o, fx.amount);
-    applyEffect(G, me, idx, { type: 'draw', target: 'self', amount: n });
+    drawCards(G, me, n);
   } else if (fx.type === 'oppContentCostRound') {
     (G.costUp ||= { 0: 0, 1: 0 })[other(me)] += fx.amount; // Fashionista: your opponent's Content costs more to play this round
   } else if (fx.type === 'anyPlatformThisRound') {
@@ -512,9 +652,7 @@ const applyEffect = (G, me, idx, fx, extra) => {
   } else if (fx.type === 'actionLock') {
     G.actionLock[who] = true;
   } else if (fx.type === 'contentInf') {
-    const amt = fx.amount * G.platforms[idx].cards[who].length; // cards present now
-    G.platforms[idx].mods[who] += amt;
-    if (G.phase === 'clash' && !roundBuff) (G.platforms[idx].clashMods ||= { 0: 0, 1: 0 })[who] += amt;
+    for (const c of G.platforms[idx].cards[who]) addCardMod(G, c, fx.amount, roundBuff);
   } else if (fx.type === 'personaReward') {
     // "For this round, your Persona gains: Clash Reward: ..." Stored on the game (not the card) so it survives Upgrades.
     (G.roundRewards[who] = G.roundRewards[who] || []).push({ effects: fx.effects, text: fx.text || '', source: extra?.source || '', ...(fx.clashOnly ? { clashOnly: true } : {}) });
@@ -522,21 +660,25 @@ const applyEffect = (G, me, idx, fx, extra) => {
 };
 
 // Discarding: whenever a card is discarded for any reason, the player chooses which one.
-// Effects only record how many cards a player owes; the player then picks them with discardCard.
-const requireDiscard = (G, who, n) => { G.pendingDiscard[who] += n; };
+// Effects only record how many cards a player owes (capped at current hand size per 9.2.4); the player then picks them with discardCard.
+const requireDiscard = (G, who, n) => {
+  G.pendingDiscard[who] = Math.min(G.players[who].hand.length, G.pendingDiscard[who] + n);
+};
 // How many cards `id` still has to discard. At the end of a round (enforceLimit) the hand limit counts too.
 export const discardNeed = (G, id, enforceLimit) => {
   const size = G.players[id].hand.length;
   const pending = Math.min(G.pendingDiscard[id], size);
   return pending + (enforceLimit && !G.sandbox ? Math.max(0, size - pending - HAND_LIMIT) : 0);
 };
-const discardCard = ({ G, ctx, playerID }, cardId) => {
+const discardCard = ({ G, ctx, playerID, events }, cardId) => {
   if (discardNeed(G, playerID, ctx.phase === 'clashResults') <= 0) return INVALID_MOVE;
   const hand = G.players[playerID].hand;
   const i = hand.findIndex((c) => c.id === cardId);
   if (i === -1) return INVALID_MOVE;
   G.players[playerID].trash.push(...hand.splice(i, 1));
   if (G.pendingDiscard[playerID] > 0) G.pendingDiscard[playerID] -= 1;
+  updateFlipConditions(G);
+  if (ctx.phase === 'clash' && G.clashPending && !pendingClashPause(G)) advanceClashes(G, events);
 };
 
 // Action cards whose text says "only during a clash" can't be played in the Content phase.
@@ -551,15 +693,35 @@ export const cardPlayable = (card, persona, phase) => {
   if (timing === 'content' && phase !== 'content') return false;
   return true;
 };
-// Some cards can only be played if their effect can be carried out (Watchalong needs a Content card you can play).
+// Some cards can only be played if their effect can be carried out (Watchalong needs a Content card you can play; targeted cards need legal targets).
 // bitsAfter = the Bits you would have left after paying for the card itself.
-export const effectsPlayable = (G, id, card, idx, bitsAfter) => {
+export const effectsPlayable = (G, id, card, idx, bitsAfter, x = 0) => {
+  if (card.faceDown) return true;
+  const opp = other(id);
   for (const fx of card.effects || []) {
     if (fx.type === 'needFaceUpPremium' && !hasFaceUpPremium(G, id)) return false; // Hydraulic Press: you must delete one
-    if (fx.type !== 'playHand') continue;
-    const player = G.players[id];
-    const can = player.hand.some((c) => c.id !== card.id && c.type === 'Content' && cardPlayable(c, player.persona, 'content') && !contentBlocked(G, id, c, idx) && playCost(G, id, c, idx) <= bitsAfter);
-    if (!can) return false;
+    if (fx.type === 'playHand') {
+      const player = G.players[id];
+      const can = player.hand.some((c) => c.id !== card.id && c.type === 'Content' && cardPlayable(c, player.persona, 'content') && !contentBlocked(G, id, c, idx) && playCost(G, id, c, idx) <= bitsAfter);
+      if (!can) return false;
+      continue;
+    }
+    if (fx.if) continue; // conditional effects (e.g., Sweaty Gaming, Mahjong Tournament, Thriller Story Reading) still let the card be played if condition is unmet
+    if (fx.type === 'pickCard' && !fx.optional && !cardOptions(G, id, idx, { ...fx.pick, selfId: card.id }).length) return false;
+    if ((fx.type === 'bearWithMe' || fx.type === 'potion') && !cardOptions(G, id, idx, { scope: 'here', owner: 'any', persona: fx.type === 'potion' }).length) return false;
+    if (fx.type === 'noShow' && x > 0 && !cardOptions(G, id, idx, { scope: 'here', owner: 'opp' }).length) return false;
+    if (fx.type === 'movePop' && !fx.optional) {
+      const others = [0, 1, 2].filter((i) => i !== idx);
+      const ok = fx.from === 'other' ? others.some((i) => G.platforms[i].pop[id] >= 1) && !popBlocked(G, idx, id) : G.platforms[idx].pop[opp] >= 1 && others.some((i) => !popBlocked(G, i, opp));
+      if (!ok) return false;
+    }
+    if (fx.type === 'pullOppPop') {
+      if (popBlocked(G, idx, opp) || ![0, 1, 2].some((i) => i !== idx && G.platforms[i].pop[opp] >= 1)) return false;
+    }
+    if (fx.type === 'moveAll' && ![0, 1, 2].some((i) => i !== idx && G.platforms[i].cards[id].length > 0)) return false;
+    if (fx.type === 'moveOppAll' && !G.platforms[idx].cards[opp].length) return false;
+    if (fx.type === 'ashBlast' && !G.players[opp].hand.length) return false;
+    if (fx.type === 'bottomEnergy' && !G.players['0'].trash.length && !G.players['1'].trash.length) return false;
   }
   return true;
 };
@@ -586,9 +748,6 @@ export const playCost = (G, id, card, idx) => {
   return Math.max(0, cost);
 };
 
-// Play a card if canPlay(card) allows it in the current phase. Content cards stay on the platform;
-// Action cards count for one clash only. Only cost and influence are applied; other effects are ignored.
-// Put a card that is being played onto the board and run what it does. (Cost and hand removal are the caller's job.)
 // "When you play a Content/Action card ...": abilities on Content cards you have in play that react to a card being played.
 const fireTriggers = (G, who, idx, played, event) => {
   const clash = G.phase === 'clash';
@@ -597,7 +756,7 @@ const fireTriggers = (G, who, idx, played, event) => {
     if (trig.here && i !== idx) continue;
     if (holder.id === played.id && !trig.includeSelf) continue;
     if (trig.during === 'clash' && !clash) continue;
-    if (trig.minCost !== undefined && !(played.cost >= trig.minCost)) continue;
+    if (trig.minCost !== undefined && !(cardCostInPlay(played) >= trig.minCost)) continue;
     if (trig.genre && !genreIs(played, trig.genre)) continue;
     for (const t of trig.then) {
       // pick.starsLtPlayed: "with less ⭐ than the Content card you just played"
@@ -614,45 +773,57 @@ const firePlatformTriggers = (G, who, idx, played, event) => {
     for (const t of fx.then) applyEffect(G, who, idx, t, { source: p.name, self: played, played });
   }
 };
-// The Platform Phase is when Personas are deployed. A card that "can be played during the Platform Phase" (So Baby) can be played
-// right after you deploy: you keep the turn (G.platformHold) until you play it or say you are done. It must go on your Persona's platform.
+// Cards that "can be played during the Platform Phase" (So Baby) may be played during a Clash on your Persona's Platform (Rules 3.4.3, 6.3.7).
 export const platformPhaseCard = (c) => c.type === 'Content' && (c.effects || []).some((fx) => fx.type === 'platformPhase');
 export const canPlatformPlay = (G, id) => {
   const loc = G.personaLocations[id], p = G.players[id];
-  if (loc === null) return false;
-  return p.hand.some((c) => platformPhaseCard(c) && cardPlayable(c, p.persona, 'deployment') && playCost(G, id, c, loc) <= p.bits && !contentBlocked(G, id, c, loc) && effectsPlayable(G, id, c, loc, p.bits - playCost(G, id, c, loc)));
+  if (loc === null || G.phase !== 'clash') return false;
+  return p.hand.some((c) => platformPhaseCard(c) && cardPlayable(c, p.persona, G.phase) && playCost(G, id, c, loc) <= p.bits && !contentBlocked(G, id, c, loc) && effectsPlayable(G, id, c, loc, p.bits - playCost(G, id, c, loc)));
 };
 const placeCard = (G, playerID, card, platformIndex, extra) => {
   if (card.type === 'Content' && premiumOf(card)) card.faceDown = true; // Premium Content is always played face-down
-  if (card.type === 'Upgrade') G.players[playerID].upgrades.push(card); // goes on top of your persona
-  else if (card.type === 'Cameo') {
+  if (card.type === 'Upgrade') {
+    G.players[playerID].upgrades.push(card); // goes on top of your persona
+    G.players[playerID].activations = 0; // new object in play has an unused Activate ability (7.9.3)
+    G.players[playerID].firstPlayAtUpgrade = { ...G.players[playerID].played }; // track events since Upgrade entered play (6.11.5)
+  } else if (card.type === 'Cameo') {
     const player = G.players[playerID];
     if (player.cameo) player.trash.push(player.cameo); // a new Cameo replaces the previous one
     player.cameo = card;
-  } else G.platforms[platformIndex][card.type === 'Content' ? 'cards' : 'actions'][playerID].push(card);
+  } else if (card.type === 'Content') {
+    G.platforms[platformIndex].cards[playerID].push(card);
+  }
   if (card.type === 'Content') {
     const ph = (G.platforms[platformIndex].playedHere ||= { 0: 0, 1: 0 }); ph[playerID] += 1; // Brain Rot
     if (premiumOf(card) && platformFx(G, platformIndex, 'premiumFreeOnce').length) { G.platforms[platformIndex].used ||= {}; G.platforms[platformIndex].used[`premiumFreeOnce:${playerID}`] = true; }
   }
-  if (card.type === 'Action' && G.phase === 'clash') { const ap = (G.platforms[platformIndex].actionsPlayed ||= { 0: 0, 1: 0 }); ap[playerID] += 1; } // Powerpoint Presentation
+  if (card.type === 'Action' && G.phase === 'clash') {
+    const ap = (G.platforms[platformIndex].actionsPlayed ||= { 0: 0, 1: 0 }); ap[playerID] += 1;
+    (G.clashActionsPlayed ||= { 0: 0, 1: 0 })[playerID] += 1; // Powerpoint Presentation
+  }
+  let isFirstPlay = false;
+  if (card.type === 'Action' || card.type === 'Content') {
+    const played = G.players[playerID].played;
+    const sinceUp = G.players[playerID].upgrades.length ? (G.players[playerID].firstPlayAtUpgrade?.[card.type] ?? 0) : 0;
+    isFirstPlay = played[card.type] === sinceUp;
+    played[card.type] += 1; // Increment before effects so Craft Show / Brain Rot apply to cards played during resolution (9.19.4-5)
+  }
   if (!card.faceDown) for (const fx of card.effects || []) {
     if (fx.type === 'discardOppOnPlay') requireDiscard(G, other(playerID), fx.amount || 1);
     else applyEffect(G, playerID, platformIndex, fx, { ...extra, self: card });
   }
   if (card.type === 'Action' || card.type === 'Content') {
-    const played = G.players[playerID].played;
-    const first = played[card.type] === 0;
-    played[card.type] += 1;
-    if (first) {
+    if (isFirstPlay) {
       for (const ps of activePersona(G, playerID)?.passives || []) {
         if (ps.kind !== 'firstPlay' || ps.play !== card.type) continue;
-        addPmod(G, platformIndex, playerID, ps.amount, !!extra?.roundBuff); // "gains +N this round"
-        if (ps.draw) applyEffect(G, playerID, platformIndex, { type: 'draw', target: 'self', amount: ps.draw });
+        addPmod(G, G.personaLocations[playerID] ?? platformIndex, playerID, ps.amount, true); // "this round"
+        if (ps.draw) drawCards(G, playerID, ps.draw);
       }
     }
     fireTriggers(G, playerID, platformIndex, card, card.type === 'Content' ? 'content' : 'action');
     firePlatformTriggers(G, playerID, platformIndex, card, card.type === 'Content' ? 'content' : 'action');
   }
+  updateFlipConditions(G);
 };
 
 export const canPlayAnywhere = (G, id, card) => card.type === 'Content' && (fxOf(card, 'playAnywhere').length > 0 || !!G.anyPlatform?.[id]);
@@ -660,11 +831,19 @@ export const canPlayAnywhere = (G, id, card) => card.type === 'Content' && (fxOf
 // An Action with a "playFromTrash" effect may be played from the Trash too ("You may play this card from your Trash").
 export const canPlayFromTrash = (card) => (card.type === 'Action' || card.type === 'Content') && (card.effects || []).some((fx) => fx.type === 'playFromTrash'); // Content too: Press Conference
 
+const finalizeResolvingAction = (G) => {
+  if (!G.resolvingActions?.length) return;
+  while (G.resolvingActions.length) {
+    const { actor, card, toDeckBottom } = G.resolvingActions.shift();
+    if (toDeckBottom) G.players[actor].deck.push(card);
+    else G.players[actor].trash.push(card);
+  }
+};
+
 // x: for cards with a cost of X, how many Bits the player chooses to spend.
 // from: 'trash' plays the card from your Trash instead of your hand (only cards that say they can be).
 const playCard = (canPlay) => ({ G, ctx, playerID, events, random }, cardId, platformIndex, x, from) => {
   if (G.choices.length) return INVALID_MOVE; // answer the pending decision first
-  if (ctx.phase === 'clash' && platformIndex !== G.clashSequence[G.clashIndex]) return INVALID_MOVE; // only the platform clashing now
   if (discardNeed(G, playerID, false) > 0) return INVALID_MOVE; // choose your discards first
   if (![0, 1, 2].includes(platformIndex)) return INVALID_MOVE;
   const player = G.players[playerID];
@@ -673,7 +852,9 @@ const playCard = (canPlay) => ({ G, ctx, playerID, events, random }, cardId, pla
   const i = zone.findIndex((c) => c.id === cardId);
   if (i === -1) return INVALID_MOVE;
   const card = zone[i];
-  if (!canPlay(card)) return INVALID_MOVE;
+  const isPlatPhaseContent = ctx.phase === 'clash' && platformPhaseCard(card);
+  if (!canPlay(card) && !isPlatPhaseContent) return INVALID_MOVE;
+  if (ctx.phase === 'clash' && !isPlatPhaseContent && platformIndex !== G.clashSequence[G.clashIndex]) return INVALID_MOVE; // only the platform clashing now (except So Baby -> Persona's Platform)
   if (fromTrash && !canPlayFromTrash(card)) return INVALID_MOVE;
   if (fromDeck && !canPlayFromTop(G, playerID, card)) return INVALID_MOVE; // only the revealed top card, and only if it says it can be played from there
   if (!cardPlayable(card, player.persona, ctx.phase)) return INVALID_MOVE; // persona and timing restrictions
@@ -682,27 +863,34 @@ const playCard = (canPlay) => ({ G, ctx, playerID, events, random }, cardId, pla
   const spent = card.xCost ? Math.max(0, Math.floor(Number(x) || 0)) : 0;
   const cost = card.xCost ? spent : fromDeck ? 0 : playCost(G, playerID, card, platformIndex); // from the top of your deck it is free
   if (player.bits < cost) return INVALID_MOVE;
-  // Cards can only be played on the platform where your Persona is (unless the card or Clip Out of Context says otherwise).
-  // Action cards can be played on any platform during the Content phase, and on the platform clashing now during the Clash phase,
-  // even if your Persona is not there.
+  // Content goes to your Persona's Platform unless playAnywhere / Sniffa / Clip Out of Context applies (which allows playing even from Studio).
+  // Actions can be played on any Platform in Content Phase, or the clashing Platform during a Clash.
   const anywhere = canPlayAnywhere(G, playerID, card);
   const actionAnywhere = card.type === 'Action' && (ctx.phase === 'content' || ctx.phase === 'clash');
-  if (G.personaLocations[playerID] !== platformIndex && !(anywhere && G.personaLocations[playerID] !== null) && !actionAnywhere) return INVALID_MOVE;
+  const upgradeOrCameo = card.type === 'Upgrade' || card.type === 'Cameo';
+  if (G.personaLocations[playerID] !== platformIndex && !anywhere && !actionAnywhere && !upgradeOrCameo) return INVALID_MOVE;
   if (contentBlocked(G, playerID, card, platformIndex)) return INVALID_MOVE; // Puzzling Puzzle, Craft Show
-  if (!effectsPlayable(G, playerID, card, platformIndex, player.bits - cost)) return INVALID_MOVE; // e.g. Watchalong with no Content to play
+  if (!effectsPlayable(G, playerID, card, platformIndex, player.bits - cost, spent)) return INVALID_MOVE; // Watchalong / targeted cards
   player.bits -= cost;
   if (card.type === 'Content') player.contentDiscount = 0; // a one-time discount is used up
   zone.splice(i, 1);
   RNG = random;
-  try { placeCard(G, playerID, card, platformIndex, { x: spent, source: card.name }); } finally { RNG = null; }
-  if (fromTrash && card.type === 'Action') { // "put it on the bottom of your deck after resolving it" (it does not stay on the board)
-    const acts = G.platforms[platformIndex].actions[playerID];
-    const k = acts.findIndex((c) => c.id === card.id);
-    if (k !== -1) acts.splice(k, 1);
-    player.deck.push(card);
-  }
+  try {
+    placeCard(G, playerID, card, platformIndex, { x: spent, source: card.name });
+    if (card.type === 'Action') {
+      (G.resolvingActions ||= []).push({ actor: playerID, card, toDeckBottom: fromTrash });
+      if (!G.choices.length) finalizeResolvingAction(G);
+    }
+  } finally { RNG = null; }
   G.passed = { 0: false, 1: false }; // any play cancels earlier passes
   G.autoPass[playerID] = false;
+  if (gameEnded(G)) return;
+  if (G.immediateWin != null && !G.choices.length) {
+    const winIdx = G.immediateWin;
+    G.immediateWin = null;
+    if (!startClashResolution(G, winIdx, events)) advanceClashes(G, events);
+    return;
+  }
   if (G.choices.length) G.afterChoices = { actor: playerID }; // the turn ends once every decision is made
   else endMyTurn(G, playerID, events);
 };
@@ -733,22 +921,8 @@ const clashPassMove = (all) => ({ G, playerID, events }) => {
   G.passed[playerID] = true;
   if (skippable(G, other(playerID))) G.passed[other(playerID)] = true;
   if (!(G.passed['0'] && G.passed['1'])) { events.endTurn(); return; }
-  for (;;) {
-    const resolved = G.clashSequence[G.clashIndex];
-    G.clashLog.push(resolveOne(G, resolved));
-    // Buffs applied during a clash end when this platform's clash finishes and we move to the next platform.
-    endClashBuffs(G);
-    G.clashIndex += 1;
-    G.passed = { 0: false, 1: false };
-    if (G.players['0'].subs >= WIN_SUBS || G.players['1'].subs >= WIN_SUBS) return; // the game is over
-    if (G.clashIndex >= 3) return; // all three done: the phase ends
-    startOfClash(G, G.clashSequence[G.clashIndex]);
-    const first = G.firstPlayer, second = other(first);
-    if (skippable(G, first) && skippable(G, second)) { G.passed = { 0: true, 1: true }; continue; }
-    if (skippable(G, first)) { G.passed[first] = true; events.endTurn({ next: second }); return; }
-    events.endTurn({ next: first }); // every platform's clash starts with the turn player
-    return;
-  }
+  if (startClashResolution(G, G.clashSequence[G.clashIndex], events)) return;
+  advanceClashes(G, events);
 };
 
 // "Pass all" is a toggle. Switched on during your turn it passes now and keeps passing; switched on while your
@@ -778,28 +952,31 @@ export const personaAbility = (G, id) => {
 };
 export const canPersonaActivate = (G, id) => {
   const ab = personaAbility(G, id), loc = G.personaLocations[id], me = G.players[id];
-  if (!ab || loc === null || abilityBlocked(G, id)) return false;
+  if (!ab || abilityBlocked(G, id)) return false;
+  if (!ab.effects && loc === null) return false; // Sakana's +5 ⭐ applies on a Platform
   if (me.activations >= (ab.limitPerRound ?? 1)) return false;
   if (ab.limitTotal && me.activationsTotal >= ab.limitTotal) return false;
-  return !ab.effects || (me.bits >= (ab.bits || 0) && ab.effects.every((fx) => feasible(G, id, loc, fx, null)));
+  return !ab.effects || (me.bits >= (ab.bits || 0) && ab.effects.every((fx) => feasible(G, id, loc ?? 0, fx, null)));
 };
 const activate = ({ G, playerID, events }) => {
   if (!canPersonaActivate(G, playerID)) return INVALID_MOVE;
   const ab = personaAbility(G, playerID), loc = G.personaLocations[playerID], me = G.players[playerID];
   if (ab.effects) {
     me.bits -= ab.bits || 0;
-    for (const fx of ab.effects) applyEffect(G, playerID, loc, fx, { source: ab.name });
-  } else addPmod(G, loc, playerID, ab.amount);
+    for (const fx of ab.effects) applyEffect(G, playerID, loc ?? 0, fx, { source: ab.name });
+  } else addPmod(G, loc, playerID, ab.amount, true); // Sakana: "this round"
   me.activations += 1;
   me.activationsTotal += 1;
   G.passed = { 0: false, 1: false };
   G.autoPass[playerID] = false;
+  updateFlipConditions(G);
   finishAction(G, playerID, events);
 };
 
 // ---- Content card abilities you use on your turn ----
 // "Discard: ..." (from your hand) and "Activate: ..." (a Content card in play, once per round). Each counts as your action for the turn.
 const finishAction = (G, playerID, events) => {
+  if (gameEnded(G)) return;
   if (G.choices.length) G.afterChoices = { actor: playerID }; // the turn ends once every decision is made
   else endMyTurn(G, playerID, events);
 };
@@ -808,12 +985,16 @@ const feasible = (G, me, idx, fx, card) => {
   const opp = other(me);
   switch (fx.type) {
     case 'revealTopCost': case 'lookTrashHand': return G.players[me].deck.length > 0;
-    case 'oppMovePop': return G.platforms[idx].pop[opp] >= 1;
-    case 'personaInf': return G.personaLocations[me] === idx;
-    case 'movePersonaHere': return G.personaLocations[me] !== null && G.personaLocations[me] !== idx;
+    case 'oppMovePop': return G.platforms[idx].pop[opp] >= 1 && [0, 1, 2].some((i) => i !== idx && !popBlocked(G, i, opp));
+    case 'personaInf': return G.personaLocations[me] !== null;
+    case 'movePersonaHere': return G.personaLocations[me] !== idx; // can move from Studio (null) or another Platform (4.2.5)
     case 'pickCard': return cardOptions(G, me, idx, { ...fx.pick, selfId: card?.id }).length > 0;
     case 'playTrashSpend': return trashSpendOptions(G, me, G.personaLocations[me] ?? idx, fx).length > 0;
-    case 'playTrashAction': return G.personaLocations[me] !== null && trashActionOptions(G, me, G.personaLocations[me], fx).length > 0;
+    case 'playTrashAction': {
+      const dest = G.phase === 'clash' ? clashingNow(G) : idx;
+      return dest != null && trashActionOptions(G, me, dest, fx).length > 0;
+    }
+    case 'bottomEnergy': return G.players['0'].trash.length + G.players['1'].trash.length > 0;
     default: return true;
   }
 };
@@ -822,8 +1003,9 @@ const abilityBlocked = (G, id) => G.choices.length > 0 || discardNeed(G, id, fal
 export const canDiscardAbility = (G, phase, id, card) => {
   const ab = fxOf(card, 'discardAbility')[0];
   if (!ab || abilityBlocked(G, id) || (ab.timing && ab.timing !== phase) || !cardPlayable(card, G.players[id].persona, phase)) return false; // e.g. "Use only during a clash"
-  const idx = phase === 'clash' ? G.clashSequence[G.clashIndex] : G.personaLocations[id]; // "this Platform" = the platform clashing now
-  return idx != null && ab.effects.every((fx) => feasible(G, id, idx, fx, card));
+  const idx = phase === 'clash' ? G.clashSequence[G.clashIndex] : (G.personaLocations[id] ?? 0); // "this Platform" = the platform clashing now
+  if (phase === 'clash' && idx == null) return false;
+  return ab.effects.every((fx) => feasible(G, id, idx, fx, card));
 };
 // Can this Content card in play be Activated right now?
 export const canActivate = (G, phase, id, cardId) => {
@@ -837,12 +1019,13 @@ const discardAbility = ({ G, ctx, playerID, events }, cardId) => {
   const me = G.players[playerID], i = me.hand.findIndex((c) => c.id === cardId);
   if (i === -1 || !canDiscardAbility(G, ctx.phase, playerID, me.hand[i])) return INVALID_MOVE;
   const card = me.hand[i], ab = fxOf(card, 'discardAbility')[0];
-  const idx = ctx.phase === 'clash' ? G.clashSequence[G.clashIndex] : G.personaLocations[playerID];
+  const idx = ctx.phase === 'clash' ? G.clashSequence[G.clashIndex] : (G.personaLocations[playerID] ?? 0);
   me.hand.splice(i, 1);
   me.trash.push(card);
   for (const fx of ab.effects) applyEffect(G, playerID, idx, fx, { source: card.name, self: card });
   G.passed = { 0: false, 1: false };
   G.autoPass[playerID] = false;
+  updateFlipConditions(G);
   finishAction(G, playerID, events);
 };
 const activateCard = ({ G, ctx, playerID, events }, cardId) => {
@@ -854,13 +1037,14 @@ const activateCard = ({ G, ctx, playerID, events }, cardId) => {
   for (const fx of ab.effects) applyEffect(G, playerID, idx, fx, { source: card.name, self: card });
   G.passed = { 0: false, 1: false };
   G.autoPass[playerID] = false;
+  updateFlipConditions(G);
   finishAction(G, playerID, events);
 };
 
-// Is this Premium card's Flip Condition met right now? (`flipIf` on the card; every key listed must hold.)
-export const flipCondHolds = (G, me, idx, card) => {
+// Check instantaneous Flip Condition for a Premium card (ignoring round-latched flipMet).
+const flipCondNow = (G, me, idx, card) => {
   const w = premiumOf(card)?.flipIf || {}, opp = other(me), p = G.platforms[idx];
-  if (w.oppPlayedContentHere && !(p.playedHere?.[opp] >= 1)) return false; // an opponent played Content here this round
+  if (w.oppPlayedContentHere && !(p.playedHere?.[opp] >= 1)) return false;
   if (w.oppContentCostMin !== undefined && !p.cards[opp].some((c) => (c.faceDown ? 2 : c.cost) >= w.oppContentCostMin)) return false;
   if (w.oppDominating && !dominating(G, opp, idx)) return false;
   if (w.oppHandMore && !(G.players[opp].hand.length > G.players[me].hand.length)) return false;
@@ -870,10 +1054,20 @@ export const flipCondHolds = (G, me, idx, card) => {
   if (w.noHand && G.players[me].hand.length > 0) return false;
   if (w.moreStarsHere && !(sideInf(G, idx, me) > sideInf(G, idx, opp))) return false;
   if (w.oppPopMin !== undefined && p.pop[opp] < w.oppPopMin) return false;
-  if (w.oppPlayedAction && !(p.actionsPlayed?.[opp] >= 1)) return false; // an opponent played an Action this clash
-  if (w.flippedAnother && !(G.flipped[me] >= 1)) return false; // you already flipped another card this round
+  if (w.oppPlayedAction && !((G.clashActionsPlayed?.[opp] >= 1) || (p.actionsPlayed?.[opp] >= 1))) return false;
+  if (w.flippedAnother && !(G.flipped[me] >= 1)) return false;
   return true;
 };
+// Rule 7.8.4-5: Flip Condition is considered met if met at any time during the current round; does not need to still be true when flipped.
+const updateFlipConditions = (G) => {
+  for (let i = 0; i < 3; i++) for (const id of ['0', '1']) {
+    for (const c of G.platforms[i].cards[id]) {
+      if (c.faceDown && premiumOf(c) && flipCondNow(G, id, i, c)) c.flipMet = true;
+    }
+  }
+};
+// Is this Premium card's Flip Condition met right now (or earlier this round)?
+export const flipCondHolds = (G, me, idx, card) => !!card?.flipMet || flipCondNow(G, me, idx, card);
 // Flipping is an action for the player who played the card, in the Content Phase or the Clash Phase, once the condition is met.
 export const canFlip = (G, phase, id, cardId) => {
   if (phase !== 'content' && phase !== 'clash') return false;
@@ -893,6 +1087,7 @@ const doFlip = (G, me, idx, card) => {
       for (const fx of fxOf(c, 'onFlip')) { if (fx.scope === 'here' && j !== idx) continue; for (const t of fx.then) applyEffect(G, me, j, t, { source: c.name, self: c }); }
     }
   });
+  updateFlipConditions(G);
 };
 const flipCard = ({ G, ctx, playerID, events, random }, cardId) => {
   if (G.choices.length || !canFlip(G, ctx.phase, playerID, cardId)) return INVALID_MOVE;
@@ -905,9 +1100,9 @@ const flipCard = ({ G, ctx, playerID, events, random }, cardId) => {
 };
 // "At the start of a clash at this Platform" (Community Art)
 const startOfClash = (G, idx) => {
-  for (const id of ['0', '1']) {
+  for (const id of turnOrder(G)) {
     for (const fx of platformFx(G, idx, 'atClashStart')) {
-      if (fx.millTopOptional && G.players[id].deck.length) startChoice(G, id, idx, { type: 'millTopOptional', amount: fx.millTopOptional, prompt: `The Wasp Bunker: you look at ${G.players[id].deck[0].name}. You may discard it.` });
+      if (fx.millTopOptional && G.players[id].deck.length) startChoice(G, id, idx, { type: 'millTopOptional', amount: fx.millTopOptional, look: true, prompt: `The Wasp Bunker: you look at ${G.players[id].deck[0].name}. You may discard it.` });
     }
     for (const c of [...G.platforms[idx].cards[id]]) for (const fx of fxOf(c, 'atClashStart')) {
       if (conditionHolds(G, id, idx, fx.if)) for (const t of fx.then) applyEffect(G, id, idx, t, { source: c.name, self: c });
@@ -934,9 +1129,10 @@ const pushChoice = (G, ch, front = false) => {
 };
 const platformOptions = (G, list) => list.map((i) => ({ key: String(i), kind: 'platform', platform: i, name: G.platforms[i].name }));
 const zoneOption = (prefix, c) => ({ key: `${prefix}|${c.id}`, kind: 'card', name: c.name, art: c.art, cost: c.cost });
-// Content (and optionally Persona) cards on the board that match `pick`.
+// Content (and optionally Persona/Cameo) cards on the board that match `pick`.
 const cardOptions = (G, me, idx, pick) => {
   const out = [];
+  const viewer = pick.viewer ?? me;
   G.platforms.forEach((p, i) => {
     if (pick.platform !== undefined && i !== pick.platform) return;
     if (pick.scope === 'here' && i !== idx) return;
@@ -946,7 +1142,7 @@ const cardOptions = (G, me, idx, pick) => {
     for (const id of ['0', '1']) {
       if ((pick.owner === 'mine' && id !== me) || (pick.owner === 'opp' && id === me)) continue;
       for (const c of p.cards[id]) {
-        const cost = c.faceDown ? 2 : c.cost, hidden = c.faceDown && id !== me; // a face-down Premium card is a 🟡2 Content card
+        const cost = cardCostInPlay(c), hidden = c.faceDown && id !== viewer; // a face-down Premium card is a 🟡2 Content card
         if (pick.faceUpPremium && !isFaceUpPremium(c)) continue;
         if (pick.faceDownPremium && !(premiumOf(c) && c.faceDown)) continue;
         if (pick.costMax !== undefined && cost > pick.costMax) continue;
@@ -954,10 +1150,11 @@ const cardOptions = (G, me, idx, pick) => {
         if (pick.affordable && cost > G.players[me].bits) continue; // Toxic Gaming: you spend its 🟡
         if (pick.genreNot && genreIs(c, pick.genreNot)) continue;
         if (pick.excludeSelf && c.id === pick.selfId) continue;
+        if (pick.deletable && !isCardDeletable(G, id, i, c, me)) continue;
         const stars = starsOf(G, i, id, c);
         if (pick.starsMax !== undefined && stars > pick.starsMax) continue;
         if (pick.starsLt !== undefined && stars >= pick.starsLt) continue;
-        if (pick.costLtHand && !(c.cost < G.players[me].hand.length)) continue;
+        if (pick.costLtHand && !(cost < G.players[me].hand.length)) continue;
         const key = `c|${i}|${id}|${c.id}`;
         if (key === pick.exclude) continue;
         out.push({ key, kind: 'card', name: hidden ? 'Face-down card' : c.name, art: hidden ? undefined : c.art, owner: id, platform: i, cost, stars });
@@ -996,12 +1193,22 @@ const removeFromPlatform = (G, ref) => {
 const moveRef = (G, ref, dest) => {
   if (ref.persona) {
     const from = G.personaLocations[ref.owner];
-    if (from === null || from === dest) return;
-    G.platforms[dest].pmods[ref.owner] += G.platforms[from].pmods[ref.owner];
-    G.platforms[from].pmods[ref.owner] = 0;
-    G.platforms[dest].clashPmods ||= { 0: 0, 1: 0 };
-    G.platforms[dest].clashPmods[ref.owner] += (G.platforms[from].clashPmods?.[ref.owner] || 0);
-    if (G.platforms[from].clashPmods) G.platforms[from].clashPmods[ref.owner] = 0;
+    if (from === dest) return;
+    if (from !== null) {
+      G.platforms[dest].pmods[ref.owner] += G.platforms[from].pmods[ref.owner];
+      G.platforms[from].pmods[ref.owner] = 0;
+      G.platforms[dest].clashPmods ||= { 0: 0, 1: 0 };
+      G.platforms[dest].clashPmods[ref.owner] += (G.platforms[from].clashPmods?.[ref.owner] || 0);
+      if (G.platforms[from].clashPmods) G.platforms[from].clashPmods[ref.owner] = 0;
+      if (G.platforms[from].personaSet?.[ref.owner] !== undefined) {
+        (G.platforms[dest].personaSet ||= {})[ref.owner] = G.platforms[from].personaSet[ref.owner];
+        delete G.platforms[from].personaSet[ref.owner];
+      }
+      if (G.platforms[from].clashPersonaSet?.[ref.owner] !== undefined) {
+        (G.platforms[dest].clashPersonaSet ||= {})[ref.owner] = G.platforms[from].clashPersonaSet[ref.owner];
+        delete G.platforms[from].clashPersonaSet[ref.owner];
+      }
+    }
     G.personaLocations[ref.owner] = dest;
     for (const fx of platformFx(G, dest, 'onPersonaMoveHere')) for (const t of fx.then) applyEffect(G, ref.owner, dest, t, { source: G.platforms[dest].name });
     for (const c of [...G.platforms[dest].cards[ref.owner]]) for (const fx of fxOf(c, 'onPersonaMoveHere')) for (const t of fx.then) applyEffect(G, ref.owner, dest, t, { source: c.name, self: c }); // VTuber HR
@@ -1038,8 +1245,8 @@ const askOrder = (G, actor, idx, source, remaining, ordered, held) => {
   }, true);
 };
 
-const trashSpendOptions = (G, me, dest, fx) => G.players[me].trash.filter((c) => c.type === 'Content' && !c.xCost && (!fx.genre || genreIs(c, fx.genre)) && c.cost <= G.players[me].bits && cardPlayable(c, G.players[me].persona, 'content') && !contentBlocked(G, me, c, dest));
-const trashActionOptions = (G, me, dest, fx) => G.players[me].trash.filter((c) => c.type === 'Action' && c.cost <= fx.costMax && !G.actionLock[me] && cardPlayable(c, G.players[me].persona, G.phase) && (G.phase !== 'clash' || dest === clashingNow(G)));
+const trashSpendOptions = (G, me, dest, fx) => G.players[me].trash.filter((c) => c.type === 'Content' && !c.xCost && (!fx.genre || genreIs(c, fx.genre)) && playCost(G, me, c, dest) <= G.players[me].bits && cardPlayable(c, G.players[me].persona, 'content') && !contentBlocked(G, me, c, dest) && effectsPlayable(G, me, c, dest, G.players[me].bits - playCost(G, me, c, dest)));
+const trashActionOptions = (G, me, dest, fx) => G.players[me].trash.filter((c) => c.type === 'Action' && c.cost <= fx.costMax && !G.actionLock[me] && cardPlayable(c, G.players[me].persona, G.phase) && (G.phase !== 'clash' || dest === clashingNow(G)) && effectsPlayable(G, me, c, dest, G.players[me].bits));
 
 // Start the decision(s) an effect needs. Nothing is asked if there is nothing to choose from.
 const startChoice = (G, me, idx, fx, extra = {}) => {
@@ -1050,7 +1257,7 @@ const startChoice = (G, me, idx, fx, extra = {}) => {
   switch (fx.type) {
     case 'millTopOptional': {
       const top = player.deck[0];
-      ask({ kind: 'option', secret: true, revealed: top ? [top.name] : [], options: [{ key: 'yes', kind: 'option', name: `Discard the top ${fx.amount || 2} card${(fx.amount || 2) === 1 ? '' : 's'} of your deck` }, { key: 'no', kind: 'option', name: 'Keep your deck as it is' }], min: 1, max: 1, action: { do: 'millTopOptional', amount: fx.amount || 2 } });
+      ask({ kind: 'option', secret: true, ...(fx.look && top ? { revealed: [top.name] } : {}), options: [{ key: 'yes', kind: 'option', name: `Discard the top ${fx.amount || 2} card${(fx.amount || 2) === 1 ? '' : 's'} of your deck` }, { key: 'no', kind: 'option', name: 'Keep your deck as it is' }], min: 1, max: 1, action: { do: 'millTopOptional', amount: fx.amount || 2 } });
       break;
     }
     case 'reorderTop': {
@@ -1063,12 +1270,17 @@ const startChoice = (G, me, idx, fx, extra = {}) => {
       break;
     }
     case 'playTrashEmpty': {
-      const hasEmptyPlatform = [0, 1, 2].some((i) => G.platforms[i].cards[me].length === 0);
-      const options = hasEmptyPlatform ? player.trash.filter((c) => c.type === 'Content' && !c.xCost && c.cost <= player.bits + fx.reduce && cardPlayable(c, persona, 'content')) : [];
+      const emptyDests = (c) => [0, 1, 2].filter((i) => G.platforms[i].cards[me].length === 0 && !contentBlocked(G, me, c, i) && Math.max(0, playCost(G, me, c, i) - fx.reduce) <= player.bits && effectsPlayable(G, me, c, i, player.bits - Math.max(0, playCost(G, me, c, i) - fx.reduce)));
+      const options = player.trash.filter((c) => c.type === 'Content' && !c.xCost && cardPlayable(c, persona, 'content') && emptyDests(c).length > 0);
       if (options.length) ask({ kind: 'card', options: options.map((c) => zoneOption('t', c)), min: 0, action: { do: 'playTrashEmpty1', reduce: fx.reduce } });
       break;
     }
-    case 'pickCard': { const options = cardOptions(G, me, idx, { ...fx.pick, selfId: extra.self?.id }); if (options.length) ask({ ...(fx.chooser === 'opp' ? { player: opp } : {}), ...(extra.roundBuff ? { roundBuff: true } : {}), kind: 'card', options, min: fx.optional ? 0 : 1, action: fx.then }); break; } // chooser: 'opp' = your opponent makes the choice (Kiss, Marry, Kill)
+    case 'pickCard': {
+      const viewer = fx.chooser === 'opp' ? opp : me;
+      const options = cardOptions(G, me, idx, { ...fx.pick, selfId: extra.self?.id, viewer });
+      if (options.length) ask({ ...(fx.chooser === 'opp' ? { player: opp } : {}), ...(extra.roundBuff ? { roundBuff: true } : {}), kind: 'card', options, min: fx.optional ? 0 : 1, action: fx.then });
+      break;
+    } // chooser: 'opp' = your opponent makes the choice (Kiss, Marry, Kill)
     case 'pullOppPop': { // Oversized Thighs: move 1 opposing 🌠 from another platform to this one
       const from = [0, 1, 2].filter((i) => i !== idx && G.platforms[i].pop[opp] >= 1);
       if (from.length && !popBlocked(G, idx, opp)) ask({ kind: 'platform', options: platformOptions(G, from), action: { do: 'pullOppPop' } });
@@ -1080,7 +1292,7 @@ const startChoice = (G, me, idx, fx, extra = {}) => {
       else if (extra.self) deleteCard(G, me, idx, extra.self, me);
       break;
     }
-    case 'bearWithMe': { const options = cardOptions(G, me, idx, { scope: 'here', owner: 'any' }); if (options.length) ask({ kind: 'card', options, action: { do: 'bear1' } }); break; }
+    case 'bearWithMe': { const options = cardOptions(G, me, idx, { scope: 'here', owner: 'any', viewer: me }); if (options.length) ask({ kind: 'card', options, action: { do: 'bear1' } }); break; }
     case 'potion': { const options = cardOptions(G, me, idx, { scope: 'here', owner: 'any', persona: true }); if (options.length) ask({ kind: 'card', options, action: { do: 'potion1', bonus: fx.bonusPersona } }); break; }
     case 'noShow': {
       const n = Math.max(0, extra.x || 0);
@@ -1100,13 +1312,15 @@ const startChoice = (G, me, idx, fx, extra = {}) => {
       break;
     }
     case 'playHand': {
-      const options = player.hand.filter((c) => c.type === 'Content' && cardPlayable(c, persona, 'content') && !contentBlocked(G, me, c, idx) && playCost(G, me, c, idx) <= player.bits).map((c) => zoneOption('h', c));
+      const options = player.hand.filter((c) => c.type === 'Content' && cardPlayable(c, persona, 'content') && !contentBlocked(G, me, c, idx) && playCost(G, me, c, idx) <= player.bits && effectsPlayable(G, me, c, idx, player.bits - playCost(G, me, c, idx))).map((c) => zoneOption('h', c));
       if (options.length) ask({ kind: 'card', options, secret: true, action: { do: 'playHand' } }); // you must play one
       break;
     }
     case 'playTrash': {
-      const options = player.trash.filter((c) => c.type === 'Content' && c.cost <= fx.maxTotal && cardPlayable(c, persona, 'content') && !contentBlocked(G, me, c, idx)).map((c) => zoneOption('t', c));
-      if (options.length) ask({ kind: 'card', options, min: 0, max: 99, action: { do: 'playTrash', maxTotal: fx.maxTotal } });
+      const dest = G.personaLocations[me];
+      if (dest == null) break;
+      const options = player.trash.filter((c) => c.type === 'Content' && !c.xCost && c.cost <= fx.maxTotal && cardPlayable(c, persona, 'content') && !contentBlocked(G, me, c, dest) && effectsPlayable(G, me, c, dest, player.bits)).map((c) => zoneOption('t', c));
+      if (options.length) ask({ idx: dest, kind: 'card', options, min: 0, max: 1, action: { do: 'playTrash', maxTotal: fx.maxTotal } });
       break;
     }
     case 'trashToHand': {
@@ -1148,10 +1362,14 @@ const startChoice = (G, me, idx, fx, extra = {}) => {
       if (G.platforms[idx].cards[opp].length) ask({ kind: 'platform', options: platformOptions(G, [0, 1, 2].filter((i) => i !== idx)), action: { do: 'moveOppAll' } });
       break;
     }
-    case 'playHandFree': { // Pippa The Rippa / Soul Exciting!: play a cheap Content card from your hand for free (to: 'other' = to another platform, Chirpper)
-      const dests = (c) => fx.to === 'other' ? [0, 1, 2].filter((i) => i !== idx && !contentBlocked(G, me, c, i)) : contentBlocked(G, me, c, idx) ? [] : [idx];
+    case 'playHandFree': { // Pippa The Rippa / Soul Exciting!: play a cheap Content card from your hand for free (to: 'other' = another platform, 'persona' = Persona's platform)
+      const pLoc = G.personaLocations[me];
+      const targetIdx = fx.to === 'persona' ? pLoc : idx;
+      const dests = (c) => fx.to === 'other'
+        ? [0, 1, 2].filter((i) => i !== idx && !contentBlocked(G, me, c, i) && effectsPlayable(G, me, c, i, player.bits))
+        : (targetIdx != null && !contentBlocked(G, me, c, targetIdx) && effectsPlayable(G, me, c, targetIdx, player.bits) ? [targetIdx] : []);
       const options = player.hand.filter((c) => c.type === 'Content' && !c.xCost && c.cost <= fx.costMax && cardPlayable(c, persona, 'content') && dests(c).length).map((c) => zoneOption('h', c));
-      if (options.length) ask({ kind: 'card', options, min: 0, secret: true, action: { do: 'playHandFree', to: fx.to } });
+      if (options.length) ask({ idx: targetIdx ?? idx, kind: 'card', options, min: 0, secret: true, action: { do: 'playHandFree', to: fx.to } });
       break;
     }
     case 'payThen': { // "You may pay 2 💎 to draw 1 card" (Nasa's Dream)
@@ -1159,14 +1377,14 @@ const startChoice = (G, me, idx, fx, extra = {}) => {
       break;
     }
     case 'merchStars': { // Phase Warehouse: +1 ⭐ per piece of Phase Connect merch you are wearing (honor system, declared once per round)
-      if (player.merch != null) { applyEffect(G, me, idx, { type: 'personaInf', target: 'self', amount: player.merch }); break; }
+      if (player.merch != null) { applyEffect(G, me, idx, { type: 'personaInf', target: 'self', amount: player.merch, duration: 'round' }); break; }
       ask({ kind: 'option', options: Array.from({ length: 11 }, (_, n) => ({ key: String(n), kind: 'option', name: `${n} piece${n === 1 ? '' : 's'}` })),
         prompt: `${base.source}: how many pieces of Phase Connect merch are you wearing right now? (honor system, counted for the whole round; your Persona gains +1 ⭐ each)`, action: { do: 'merch' } });
       break;
     }
     case 'copyPlatformReward': { // Bobby Bobby: copy the Clash Reward of another Platform in play
       const list = [0, 1, 2].filter((i) => i !== idx && platformFx(G, i, 'platformReward').some((r) => !r.effects.some((e) => e.type === 'copyPlatformReward')));
-      if (list.length === 1) { for (const r of platformFx(G, list[0], 'platformReward')) for (const e of r.effects) applyEffect(G, me, idx, e, { source: base.source }); }
+      if (list.length === 1) { for (const r of platformFx(G, list[0], 'platformReward')) if (conditionHolds(G, me, idx, r.if)) for (const e of r.effects) applyEffect(G, me, idx, e, { source: base.source }); }
       else if (list.length) ask({ kind: 'platform', options: platformOptions(G, list), prompt: `${base.source}: copy the Clash Reward of which platform?`, action: { do: 'copyReward' } });
       break;
     }
@@ -1182,7 +1400,7 @@ const startChoice = (G, me, idx, fx, extra = {}) => {
       break;
     }
     case 'playTrashAction': { // Halloween Special: play an Action card with 🟡3 or less from your Trash for free
-      const dest = G.personaLocations[me];
+      const dest = G.phase === 'clash' ? clashingNow(G) : (G.personaLocations[me] ?? idx);
       const options = dest == null ? [] : trashActionOptions(G, me, dest, fx).map((c) => zoneOption('t', c));
       if (options.length) ask({ kind: 'card', options, min: 0, action: { do: 'playTrashAction', dest } });
       break;
@@ -1196,7 +1414,7 @@ const startChoice = (G, me, idx, fx, extra = {}) => {
     case 'movePersona': {
       const here = G.personaLocations[me];
       const options = platformOptions(G, [0, 1, 2].filter((i) => i !== here));
-      if (here !== null) ask({ kind: 'platform', options, min: 0, action: { do: 'movePersona' } });
+      if (options.length) ask({ kind: 'platform', options, min: 0, action: { do: 'movePersona' } });
       break;
     }
     case 'movePop': {
@@ -1219,25 +1437,26 @@ const startChoice = (G, me, idx, fx, extra = {}) => {
     }
     case 'flipOne': { // Permission to Swear / Powered by Bepis: flip one of your face-down Premium cards face-up (its condition is not needed)
       const options = cardOptions(G, me, idx, { scope: 'any', owner: 'mine', faceDownPremium: true });
-      if (options.length) ask({ kind: 'card', options, min: fx.optional ? 0 : 1, action: { do: 'flipUp', persona: fx.personaPerFaceUp } });
-      else if (fx.personaPerFaceUp) applyEffect(G, me, idx, { type: 'personaInf', target: 'self', amount: fx.personaPerFaceUp * G.platforms.reduce((t, pl) => t + pl.cards[me].filter(isFaceUpPremium).length, 0) });
+      if (options.length) ask({ kind: 'card', options, min: fx.optional ? 0 : 1, ...(extra.roundBuff ? { roundBuff: true } : {}), action: { do: 'flipUp', persona: fx.personaPerFaceUp } });
+      else if (fx.personaPerFaceUp) applyEffect(G, me, idx, { type: 'personaInf', target: 'self', amount: fx.personaPerFaceUp * G.platforms.reduce((t, pl) => t + pl.cards[me].filter(isFaceUpPremium).length, 0), ...(extra.roundBuff ? { duration: 'round' } : {}) });
       break;
     }
     case 'findPremium': { // Find the Bepis: search your deck for a Premium Content card and play it face-down for free, then shuffle
-      const options = player.deck.filter((c) => c.type === 'Content' && premiumOf(c)).map((c) => zoneOption('d', c));
-      if (options.length) ask({ kind: 'card', options, min: 0, secret: true, action: { do: 'findPremium' } });
+      const dest = G.personaLocations[me];
+      const options = dest == null ? [] : player.deck.filter((c) => c.type === 'Content' && premiumOf(c) && cardPlayable(c, persona, G.phase) && !contentBlocked(G, me, c, dest)).map((c) => zoneOption('d', c));
+      if (options.length) ask({ idx: dest, kind: 'card', options, min: 0, secret: true, action: { do: 'findPremium', dest } });
       else player.deck = shuffled(player.deck);
       break;
     }
-    case 'exhaustSelfDeleteOpp': { // Mandatory Ball Crushing: you may exhaust this; if you do, delete 1 opposing Content card
+    case 'exhaustSelfDeleteOpp': { // Mandatory Ball Crushing: you may exhaust this; if you do, delete 1 opposing Content card (any Platform)
       const self = extra.self;
-      if (!self || self.exhausted || !cardOptions(G, me, idx, { scope: 'here', owner: 'opp' }).length) break;
+      if (!self || self.exhausted || !cardOptions(G, me, idx, { scope: 'any', owner: 'opp' }).length) break;
       ask({ kind: 'option', options: [{ key: 'yes', kind: 'option', name: 'Exhaust it and delete an opposing Content card' }], min: 0, selfKey: `c|${idx}|${me}|${self.id}`, action: { do: 'ballCrush' } });
       break;
     }
     case 'playTrashActionPay': { // Powerpoint Presentation: play an Action card from your Trash with its 🟡 reduced; it goes to the bottom of your deck afterwards
-      const dest = G.personaLocations[me];
-      const options = dest == null ? [] : player.trash.filter((c) => c.type === 'Action' && Math.max(0, c.cost - fx.reduce) <= player.bits && !G.actionLock[me] && cardPlayable(c, persona, G.phase) && (G.phase !== 'clash' || dest === clashingNow(G))).map((c) => zoneOption('t', c));
+      const dest = G.phase === 'clash' ? clashingNow(G) : (G.personaLocations[me] ?? idx);
+      const options = dest == null ? [] : player.trash.filter((c) => c.type === 'Action' && Math.max(0, playCost(G, me, c, dest) - fx.reduce) <= player.bits && !G.actionLock[me] && cardPlayable(c, persona, G.phase) && (G.phase !== 'clash' || dest === clashingNow(G)) && effectsPlayable(G, me, c, dest, player.bits - Math.max(0, playCost(G, me, c, dest) - fx.reduce))).map((c) => zoneOption('t', c));
       if (options.length) ask({ kind: 'card', options, min: 0, action: { do: 'playTrashActionPay', dest, reduce: fx.reduce } });
       break;
     }
@@ -1260,28 +1479,31 @@ const startChoice = (G, me, idx, fx, extra = {}) => {
         prompt: `${base.source}: you may put up to 2 cards from your hand on top of your deck` });
       break;
     }
-    case 'beMoreCultured': { // Be More Cultured: reveal the top card; return an opposing Content card with 🟡 equal or less than it
+    case 'beMoreCultured': { // Be More Cultured: reveal the top card (once); return an opposing Content card with 🟡 equal or less than it
       const top = player.deck[0];
       if (!top) break;
-      player.topShown = top.id; // it stays revealed while it is the top card (this round)
       G.notice = { n: (G.notice?.n || 0) + 1, source: base.source, player: me, revealed: [top.name], played: null };
-      const options = cardOptions(G, me, idx, { scope: 'here', owner: 'opp', costMax: top.cost }); // "opposing" = on the platform your Persona is on
+      const options = cardOptions(G, me, idx, { scope: 'any', owner: 'opp', costMax: top.cost });
       if (options.length) ask({ kind: 'card', options, revealed: [top.name], prompt: `${base.source}: you revealed ${top.name} (🟡${top.cost}). Return an opposing Content card with 🟡${top.cost} or less to its owner's hand`, action: { do: 'return' } });
       break;
     }
     case 'playTop': { // Lonely MILF: look at the top card of your deck. You may play it (paying its 🟡)
       const top = player.deck[0];
       if (!top) break;
-      const playable = ['Content', 'Action'].includes(top.type) && !top.xCost && cardPlayable(top, persona, G.phase)
-        && (top.type === 'Content' ? !contentBlocked(G, me, top, idx) : !G.actionLock[me] && (G.phase !== 'clash' || idx === clashingNow(G)));
-      const cost = top.xCost ? null : playCost(G, me, top, idx);
+      const dest = top.type === 'Content' ? G.personaLocations[me] : idx;
+      const typeOk = top.type === 'Content' ? dest != null && !contentBlocked(G, me, top, dest)
+        : top.type === 'Action' ? !G.actionLock[me] && (G.phase !== 'clash' || idx === clashingNow(G))
+        : top.type === 'Upgrade' ? upgradeFits(top, persona)
+        : top.type === 'Cameo';
+      const cost = top.xCost ? null : playCost(G, me, top, dest ?? idx);
       const canPay = cost !== null && cost <= player.bits;
+      const playable = typeOk && cardPlayable(top, persona, G.phase) && canPay && effectsPlayable(G, me, top, dest ?? idx, player.bits - cost);
       const what = `${top.name} (${top.type}${cost === null ? '' : `, 🟡${cost}`})`;
       const options = [];
-      if (playable && canPay) options.push({ key: 'yes', kind: 'option', name: `Play ${top.name} (🟡${cost})` });
-      options.push({ key: 'no', kind: 'option', name: playable && canPay ? 'Leave it on top of your deck' : 'OK (it stays on top of your deck)' });
-      const why = !playable ? "It can't be played right now" : !canPay ? `You can't pay for it (you have 🟡${player.bits})` : 'You may play it (paying its 🟡)';
-      ask({ kind: 'option', secret: true, options, min: 1, max: 1, prompt: `${base.source}: the top card of your deck is ${what}. ${why}.`, action: { do: 'playTop' } });
+      if (playable) options.push({ key: 'yes', kind: 'option', name: `Play ${top.name} (🟡${cost})` });
+      options.push({ key: 'no', kind: 'option', name: playable ? 'Leave it on top of your deck' : 'OK (it stays on top of your deck)' });
+      const why = !typeOk || !cardPlayable(top, persona, G.phase) ? "It can't be played right now" : !canPay ? `You can't pay for it (you have 🟡${player.bits})` : 'You may play it (paying its 🟡)';
+      ask({ kind: 'option', secret: true, options, min: 1, max: 1, prompt: `${base.source}: the top card of your deck is ${what}. ${why}.`, action: { do: 'playTop', dest: dest ?? idx } });
       break;
     }
     case 'moveAll': {
@@ -1312,15 +1534,19 @@ const runChoice = (G, ch, keys) => {
       const card = take(player.trash, keys[0].slice(2));
       if (!card) break;
       const dests = [0, 1, 2].filter((i) => G.platforms[i].cards[actor].length === 0 &&
-        cardPlayable(card, player.persona, 'content') && !contentBlocked(G, actor, card, i));
+        cardPlayable(card, player.persona, 'content') && !contentBlocked(G, actor, card, i) &&
+        Math.max(0, playCost(G, actor, card, i) - a.reduce) <= player.bits &&
+        effectsPlayable(G, actor, card, i, player.bits - Math.max(0, playCost(G, actor, card, i) - a.reduce)));
       if (dests.length) ask({ kind: 'platform', options: platformOptions(G, dests), prompt: `${card.name}: choose an empty Platform`, action: { do: 'playTrashEmpty2', card, reduce: a.reduce } });
       else player.trash.push(card);
       break;
     }
     case 'playTrashEmpty2': {
       const dest = Number(keys[0]), card = a.card;
-      if (card && [0,1,2].includes(dest) && G.platforms[dest].cards[actor].length === 0) {
-        player.bits -= Math.max(0, card.cost - a.reduce);
+      if (card && [0,1,2].includes(dest) && G.platforms[dest].cards[actor].length === 0 && !contentBlocked(G, actor, card, dest)) {
+        const paid = Math.max(0, playCost(G, actor, card, dest) - a.reduce);
+        player.bits -= Math.min(player.bits, paid);
+        player.contentDiscount = 0;
         placeCard(G, actor, card, dest, { source: ch.source });
       } else if (card) player.trash.push(card);
       break;
@@ -1330,32 +1556,38 @@ const runChoice = (G, ch, keys) => {
       for (const r of refs()) {
         if (r.persona) { const loc = G.personaLocations[r.owner]; if (loc !== null) addPmod(G, loc, r.owner, amt, !!ch.roundBuff); continue; }
         addCardMod(G, r.card, amt, !!ch.roundBuff);
-        if (a.drawIfFaceUpPremium && isFaceUpPremium(r.card)) applyEffect(G, actor, r.idx, { type: 'draw', target: 'self', amount: 1 }); // Take a Shot
-        if (a.drawIf && (a.drawIf.tag === 'Independent' ? isIndependent(G, r.idx) : (G.platforms[r.idx].type || '').toLowerCase().includes(a.drawIf.tag.toLowerCase()))) applyEffect(G, actor, r.idx, { type: 'draw', target: 'self', amount: a.drawIf.n });
+        if (a.drawIfFaceUpPremium && isFaceUpPremium(r.card)) drawCards(G, actor, 1); // Take a Shot
+        if (a.drawIf && (a.drawIf.tag === 'Independent' ? isIndependent(G, r.idx) : (G.platforms[r.idx].type || '').toLowerCase().includes(a.drawIf.tag.toLowerCase()))) drawCards(G, actor, a.drawIf.n);
       }
       break;
     }
-    case 'zero': for (const r of refs()) addCardMod(G, r.card, -starsOf(G, r.idx, r.owner, r.card), !!ch.roundBuff); break;
-    case 'double': for (const r of refs()) addCardMod(G, r.card, r.card.inf, !!ch.roundBuff); break;
-    case 'delete': { // payCost: Toxic Gaming spends the card's 🟡. draw: only if something was deleted (Gomi Kuma)
+    case 'zero':
+      for (const r of refs()) {
+        if (ch.roundBuff) r.card.setInf = 0;
+        else r.card.clashSetInf = 0;
+      }
+      break;
+    case 'double': for (const r of refs()) r.card.doublePrint = true; break;
+    case 'delete': { // payCost: Toxic Gaming spends the card's 🟡. draw: only if something was deleted (Gomi Kuma). bits: Hydraulic Press cost
       let gone = 0;
       for (const r of refs()) {
         if (r.cameo) { G.players[r.owner].cameo = null; G.players[r.owner].trash.push(r.card); gone++; continue; }
-        if (a.payCost) player.bits -= Math.min(player.bits, r.card.cost);
+        if (a.payCost) player.bits -= Math.min(player.bits, cardCostInPlay(r.card));
         if (deleteCard(G, r.owner, r.idx, r.card, actor)) gone++;
       }
-      if (a.draw && gone) for (let k = 0; k < a.draw; k++) { const d = player.deck.shift(); if (d) player.hand.push(d); }
+      if (a.draw && gone) drawCards(G, actor, a.draw);
+      if (a.bits && gone) player.bits += a.bits;
       break;
     }
     case 'return': for (const r of refs()) leaveCard(G, r.owner, r.idx, r.card, 'hand'); break;
     case 'reward': for (const r of refs()) { r.card.clashReward = a.effects; r.card.clashRewardText = a.text; } break;
     case 'moveHere': for (const r of refs()) moveRef(G, r, ch.idx); break;
     case 'bear1':
-      ask({ player: opp, kind: 'card', options: cardOptions(G, actor, ch.idx, { scope: 'here', owner: 'any' }), prompt: ch.prompt, action: { do: 'bear2', first: keys[0] } });
+      ask({ player: opp, kind: 'card', options: cardOptions(G, actor, ch.idx, { scope: 'here', owner: 'any', viewer: opp }), prompt: ch.prompt, action: { do: 'bear2', first: keys[0] } });
       break;
     case 'bear2': {
       const keep = new Set([a.first, keys[0]]), p = G.platforms[ch.idx];
-      for (const id of ['0', '1']) {
+      for (const id of turnOrder(G)) {
         for (const c of p.cards[id].filter((c) => !keep.has(`c|${ch.idx}|${id}|${c.id}`))) deleteCard(G, id, ch.idx, c, actor);
       }
       break;
@@ -1383,16 +1615,24 @@ const runChoice = (G, ch, keys) => {
       else { if (popBlocked(G, target, opp)) break; G.platforms[ch.idx].pop[opp] -= 1; G.platforms[target].pop[opp] += 1; captureIfReady(G, target, opp); } // can complete a capture, but it is not a clash win, so no Clash Reward
       break;
     }
-    case 'gacha': { // Gacha Pull: delete a Content card; its controller reveals until a Content card and plays it here, then shuffles the rest into their deck
+    case 'gacha': { // Gacha Pull: delete a Content card; its controller reveals until a Content card and plays it here (paying cost if legal), then shuffles the rest into their deck
       for (const r of refs()) {
-        if (r.persona || !deleteCard(G, r.owner, r.idx, r.card, actor)) continue; // (a protected card is not deleted, so nothing else happens)
+        if (r.persona || !deleteCard(G, r.owner, r.idx, r.card, actor)) continue;
         const owner = G.players[r.owner], revealed = [];
         let found = null;
         while (owner.deck.length && !found) { const c = owner.deck.shift(); revealed.push(c); if (c.type === 'Content') found = c; }
-        G.notice = { n: (G.notice?.n || 0) + 1, source: ch.source, player: r.owner, revealed: revealed.map((c) => c.name), played: found ? found.name : null };
-        owner.deck.push(...revealed.filter((c) => c !== found));
-        owner.deck = shuffled(owner.deck);
-        if (found) placeCard(G, r.owner, found, r.idx, { x: 0, source: ch.source });
+        const canPlayFound = found && !found.xCost && cardPlayable(found, owner.persona, G.phase) && !contentBlocked(G, r.owner, found, r.idx) && playCost(G, r.owner, found, r.idx) <= owner.bits && effectsPlayable(G, r.owner, found, r.idx, owner.bits - playCost(G, r.owner, found, r.idx));
+        G.notice = { n: (G.notice?.n || 0) + 1, source: ch.source, player: r.owner, revealed: revealed.map((c) => c.name), played: canPlayFound ? found.name : null };
+        if (canPlayFound) {
+          owner.bits -= playCost(G, r.owner, found, r.idx);
+          owner.contentDiscount = 0;
+          owner.deck.push(...revealed.filter((c) => c !== found));
+          owner.deck = shuffled(owner.deck);
+          placeCard(G, r.owner, found, r.idx, { x: 0, source: ch.source });
+        } else {
+          owner.deck.push(...revealed);
+          owner.deck = shuffled(owner.deck);
+        }
       }
       break;
     }
@@ -1409,35 +1649,43 @@ const runChoice = (G, ch, keys) => {
     }
     case 'flipUp': { // the chosen face-down Premium cards flip face-up (no condition needed)
       for (const r of refs()) if (!r.persona && r.card.faceDown) doFlip(G, actor, r.idx, r.card);
-      if (a.persona) applyEffect(G, actor, ch.idx, { type: 'personaInf', target: 'self', amount: a.persona * G.platforms.reduce((t, pl) => t + pl.cards[actor].filter(isFaceUpPremium).length, 0) }); // Powered by Bepis: counted after the flip
+      if (a.persona) applyEffect(G, actor, ch.idx, { type: 'personaInf', target: 'self', amount: a.persona * G.platforms.reduce((t, pl) => t + pl.cards[actor].filter(isFaceUpPremium).length, 0), ...(ch.roundBuff ? { duration: 'round' } : {}) }); // Powered by Bepis: counted after the flip
       break;
     }
     case 'flipDown': for (const r of refs()) if (!r.persona && isFaceUpPremium(r.card)) r.card.faceDown = true; break; // 38+ Husbands
-    case 'exhaust': // Exhaust: set to 0 ⭐, and nothing changes that until the next round
+    case 'exhaust': // Exhaust: turns card sideways; does not remove Influence (Rule 8.10.5)
       for (const r of refs()) { if (r.persona) { const loc = G.personaLocations[r.owner]; if (loc !== null) (G.platforms[loc].pexh ||= { 0: false, 1: false })[r.owner] = true; } else r.card.exhausted = true; }
       break;
-    case 'setZero': for (const r of refs()) if (!r.persona) addCardMod(G, r.card, -starsOf(G, r.idx, r.owner, r.card), !!ch.roundBuff); break; // Spray Streamer: set to 0 this round (later changes still apply)
+    case 'setZero':
+      for (const r of refs()) if (!r.persona) {
+        if (ch.roundBuff) r.card.setInf = 0;
+        else r.card.clashSetInf = 0;
+      }
+      break; // Spray Streamer: set to 0 this round
     case 'ballCrush': {
       if (!keys.length) break;
       const me = refOf(G, ch.selfKey);
-      if (me) me.card.exhausted = true;
-      applyEffect(G, actor, ch.idx, { type: 'pickCard', prompt: `${ch.source}: choose an opposing Content card to delete`, pick: { scope: 'here', owner: 'opp' }, then: { do: 'delete' } }, { source: ch.source });
+      if (!me || me.card.exhausted) break; // Rule 8.10.6: can pay exhaust cost only by exhausting a ready card
+      me.card.exhausted = true;
+      applyEffect(G, actor, ch.idx, { type: 'pickCard', prompt: `${ch.source}: choose an opposing Content card to delete`, pick: { scope: 'any', owner: 'opp' }, then: { do: 'delete' } }, { source: ch.source });
       break;
     }
     case 'findPremium': {
       const card = keys.length ? take(player.deck, keys[0].slice(2)) : null;
-      if (card) placeCard(G, actor, card, ch.idx, { source: ch.source });
+      const dest = a.dest ?? G.personaLocations[actor] ?? ch.idx;
+      if (card && !contentBlocked(G, actor, card, dest)) placeCard(G, actor, card, dest, { source: ch.source });
+      else if (card) player.deck.push(card);
       player.deck = shuffled(player.deck);
       break;
     }
     case 'playTrashActionPay': for (const k of keys) {
       const card = take(player.trash, k.slice(2));
       if (!card) continue;
-      player.bits -= Math.min(player.bits, Math.max(0, card.cost - a.reduce));
+      const paid = Math.max(0, playCost(G, actor, card, a.dest) - a.reduce);
+      player.bits -= Math.min(player.bits, paid);
       placeCard(G, actor, card, a.dest, { source: ch.source });
-      const acts = G.platforms[a.dest].actions[actor], j = acts.findIndex((c) => c.id === card.id); // it does not stay on the board
-      if (j !== -1) acts.splice(j, 1);
-      player.deck.push(card);
+      (G.resolvingActions ||= []).push({ actor, card, toDeckBottom: true });
+      if (!G.choices.length) finalizeResolvingAction(G);
     } break;
     case 'euclase1': // then ask where each chosen card goes
       for (const k of [...keys].reverse()) {
@@ -1476,16 +1724,20 @@ const runChoice = (G, ch, keys) => {
       if (keys[0] !== 'yes') break;
       const card = player.deck.shift();
       if (!card) break;
-      player.bits -= Math.min(player.bits, playCost(G, actor, card, ch.idx));
+      const dest = card.type === 'Content' ? (G.personaLocations[actor] ?? a.dest ?? ch.idx) : (a.dest ?? ch.idx);
+      player.bits -= Math.min(player.bits, playCost(G, actor, card, dest));
       if (card.type === 'Content') player.contentDiscount = 0;
-      placeCard(G, actor, card, ch.idx, { source: ch.source });
+      placeCard(G, actor, card, dest, { source: ch.source });
+      if (card.type === 'Action') {
+        (G.resolvingActions ||= []).push({ actor, card, toDeckBottom: false });
+        if (!G.choices.length) finalizeResolvingAction(G);
+      }
       break;
     }
     case 'pullOppPop': { const from = Number(keys[0]); G.platforms[from].pop[opp] -= 1; G.platforms[ch.idx].pop[opp] += 1; captureIfReady(G, ch.idx, opp); break; } // can complete a capture, but it is not a clash win, so no Clash Reward
     case 'moveAll': {
-      const from = Number(keys[0]), cards = G.platforms[from].cards[actor];
-      G.platforms[ch.idx].cards[actor].push(...cards);
-      G.platforms[from].cards[actor] = [];
+      const from = Number(keys[0]);
+      for (const c of [...G.platforms[from].cards[actor]]) moveRef(G, { card: c, idx: from, owner: actor }, ch.idx);
       break;
     }
     case 'playHand':
@@ -1497,34 +1749,60 @@ const runChoice = (G, ch, keys) => {
         placeCard(G, actor, card, ch.idx, { source: ch.source });
       }
       break;
-    case 'playTrash': for (const k of keys) { const card = take(player.trash, k.slice(2)); if (card) placeCard(G, actor, card, ch.idx, { source: ch.source }); } break; // free
+    case 'playTrash': {
+      if (!keys.length) break;
+      const card = take(player.trash, keys[0].slice(2));
+      if (!card) break;
+      const left = a.maxTotal - (card.cost || 0);
+      placeCard(G, actor, card, ch.idx, { source: ch.source }); // free; one at a time so play restrictions update (9.19.4-5)
+      if (left >= 0) {
+        const more = player.trash.filter((c) => c.type === 'Content' && !c.xCost && c.cost <= left && cardPlayable(c, player.persona, 'content') && !contentBlocked(G, actor, c, ch.idx) && effectsPlayable(G, actor, c, ch.idx, player.bits));
+        if (more.length) ask({ kind: 'card', options: more.map((c) => zoneOption('t', c)), min: 0, max: 1, action: { do: 'playTrash', maxTotal: left } });
+      }
+      break;
+    }
     case 'trashToHand': for (const k of keys) { const card = take(player.trash, k.slice(2)); if (card) player.hand.push(card); } break;
     case 'moveSelf': { const r = refOf(G, a.key); if (r && keys.length) moveRef(G, r, Number(keys[0])); break; }
     case 'gainPopAt': { const t = Number(keys[0]); G.platforms[t].pop[actor] += 1; captureIfReady(G, t, actor); onPopGained(G, actor, t); break; }
-    case 'bathPop': { const t = Number(keys[0]); if (popBlocked(G, t, actor)) break; G.platforms[t].pop[actor] += a.gain; captureIfReady(G, t, actor); onPopGained(G, actor, t); break; }
-    case 'moveOppAll': { const dest = Number(keys[0]), from = G.platforms[ch.idx].cards[opp]; G.platforms[dest].cards[opp].push(...from); G.platforms[ch.idx].cards[opp] = []; break; }
+    case 'bathPop': { if (!keys.length) break; const t = Number(keys[0]); if (popBlocked(G, t, actor)) break; G.platforms[t].pop[actor] += a.gain; captureIfReady(G, t, actor); onPopGained(G, actor, t); break; }
+    case 'moveOppAll': {
+      const dest = Number(keys[0]);
+      for (const c of [...G.platforms[ch.idx].cards[opp]]) moveRef(G, { card: c, idx: ch.idx, owner: opp }, dest);
+      break;
+    }
     case 'playHandFree':
       for (const k of keys) {
         if (a.to === 'other') { // choose which other platform; the card stays in your hand until then (hidden from your opponent)
           const card = player.hand.find((c) => c.id === k.slice(2));
-          const dests = card ? [0, 1, 2].filter((i) => i !== ch.idx && !contentBlocked(G, actor, card, i)) : [];
+          const dests = card ? [0, 1, 2].filter((i) => i !== ch.idx && !contentBlocked(G, actor, card, i) && effectsPlayable(G, actor, card, i, player.bits)) : [];
           if (dests.length) pushChoice(G, { actor, player: actor, idx: ch.idx, source: ch.source, kind: 'platform', secret: true, options: platformOptions(G, dests), hold: { cardId: card.id },
             prompt: `${ch.source}: play ${card.name} (for free) on which platform?`, action: { do: 'playHandFreeTo' } }, true);
-        } else { const card = take(player.hand, k.slice(2)); if (card) placeCard(G, actor, card, ch.idx, { source: ch.source }); }
+        } else {
+          const dest = a.to === 'persona' ? (G.personaLocations[actor] ?? ch.idx) : ch.idx;
+          const card = take(player.hand, k.slice(2));
+          if (card && !contentBlocked(G, actor, card, dest)) placeCard(G, actor, card, dest, { source: ch.source });
+          else if (card) player.hand.push(card);
+        }
       }
       break;
-    case 'playHandFreeTo': { const card = take(player.hand, ch.hold.cardId); if (card) placeCard(G, actor, card, Number(keys[0]), { source: ch.source, roundBuff: true }); break; }
+    case 'playHandFreeTo': { const card = take(player.hand, ch.hold.cardId); if (card) placeCard(G, actor, card, Number(keys[0]), { source: ch.source }); break; }
     case 'payThen':
       if (keys.length && player.bits >= a.bits) { player.bits -= a.bits; for (const e of a.effects) applyEffect(G, actor, ch.idx, e, { source: ch.source }); }
       break;
-    case 'merch': { const n = Number(keys[0]); player.merch = n; applyEffect(G, actor, ch.idx, { type: 'personaInf', target: 'self', amount: n }); break; }
-    case 'copyReward': for (const r of platformFx(G, Number(keys[0]), 'platformReward')) for (const e of r.effects) applyEffect(G, actor, ch.idx, e, { source: ch.source }); break;
+    case 'merch': { const n = Number(keys[0]); player.merch = n; applyEffect(G, actor, ch.idx, { type: 'personaInf', target: 'self', amount: n, duration: 'round' }); break; }
+    case 'copyReward': for (const r of platformFx(G, Number(keys[0]), 'platformReward')) if (conditionHolds(G, actor, ch.idx, r.if)) for (const e of r.effects) applyEffect(G, actor, ch.idx, e, { source: ch.source }); break;
     case 'moveOwn1':
       if (keys.length) pushChoice(G, { actor, player: actor, idx: ch.idx, source: ch.source, kind: 'platform', options: platformOptions(G, [0, 1, 2].filter((i) => i !== ch.idx)), prompt: `${ch.source}: move it to which platform?`, action: { do: 'moveOwn2', key: keys[0] } }, true);
       break;
     case 'moveOwn2': { const r = refOf(G, a.key); if (r) moveRef(G, r, Number(keys[0])); break; }
-    case 'playTrashSpend': for (const k of keys) { const card = take(player.trash, k.slice(2)); if (!card) continue; player.bits -= Math.min(player.bits, card.cost); placeCard(G, actor, card, a.dest, { source: ch.source }); } break;
-    case 'playTrashAction': for (const k of keys) { const card = take(player.trash, k.slice(2)); if (card) placeCard(G, actor, card, a.dest, { source: ch.source }); } break;
+    case 'playTrashSpend': for (const k of keys) { const card = take(player.trash, k.slice(2)); if (!card) continue; const cost = playCost(G, actor, card, a.dest); player.bits -= Math.min(player.bits, cost); player.contentDiscount = 0; placeCard(G, actor, card, a.dest, { source: ch.source }); } break;
+    case 'playTrashAction': for (const k of keys) {
+      const card = take(player.trash, k.slice(2));
+      if (!card) continue;
+      placeCard(G, actor, card, a.dest, { source: ch.source });
+      (G.resolvingActions ||= []).push({ actor, card, toDeckBottom: false });
+      if (!G.choices.length) finalizeResolvingAction(G);
+    } break;
     case 'lookTrashHand': {
       const toTrash = take(ch.stash, keys[0].slice(2));
       if (toTrash) player.trash.push(toTrash);
@@ -1575,10 +1853,25 @@ const makeChoice = ({ G, playerID, events, random }, keys) => {
   G.choices.shift();
   RNG = random;
   try { runChoice(G, ch, picked); } finally { RNG = null; }
-  if (!G.choices.length && G.afterChoices) { // all decisions made: now the turn that played the card ends
-    const actor = G.afterChoices.actor;
-    G.afterChoices = null;
-    endMyTurn(G, actor, events);
+  updateFlipConditions(G);
+  if (gameEnded(G)) return;
+  if (!G.choices.length) {
+    finalizeResolvingAction(G);
+    if (G.immediateWin != null) {
+      const winIdx = G.immediateWin;
+      G.immediateWin = null;
+      if (!startClashResolution(G, winIdx, events)) advanceClashes(G, events);
+      return;
+    }
+    if (G.clashPending) {
+      advanceClashes(G, events);
+      return;
+    }
+    if (G.afterChoices) {
+      const actor = G.afterChoices.actor;
+      G.afterChoices = null;
+      endMyTurn(G, actor, events);
+    }
   }
 };
 
@@ -1625,7 +1918,7 @@ const debugMoves = {
     G.platforms[platform].cards[id].push(copyCard(G, card));
   }),
   dbgClearBoard: sandboxOnly(({ G }) => {
-    for (const p of G.platforms) { p.cards = { 0: [], 1: [] }; p.actions = { 0: [], 1: [] }; p.mods = { 0: 0, 1: 0 }; p.clashMods = { 0: 0, 1: 0 }; p.pmods = { 0: 0, 1: 0 }; p.clashPmods = { 0: 0, 1: 0 }; p.pop = { 0: 0, 1: 0 }; }
+    for (const p of G.platforms) { p.cards = { 0: [], 1: [] }; p.actions = { 0: [], 1: [] }; p.mods = { 0: 0, 1: 0 }; p.clashMods = { 0: 0, 1: 0 }; p.pmods = { 0: 0, 1: 0 }; p.clashPmods = { 0: 0, 1: 0 }; p.personaSet = {}; p.clashPersonaSet = {}; p.pop = { 0: 0, 1: 0 }; }
   }),
   dbgSet: sandboxOnly(({ G }, id, bits, subs) => {
     if (!isPlayer(id)) return INVALID_MOVE;
@@ -1644,6 +1937,9 @@ const debugMoves = {
     G.pendingDiscard = { 0: 0, 1: 0 };
     G.choices = [];
     G.afterChoices = null;
+    G.clashPending = null;
+    G.immediateWin = null;
+    G.resolvingActions = [];
     G.directionChosen = false;
     if (phase === 'deployment') G.personaLocations = { 0: null, 1: null };
     if (phase === 'clash') { G.clashSequence = [0, 1, 2]; G.clashIndex = 0; G.clashLog = []; G.clashDirection = 'LEFT_TO_RIGHT'; }
@@ -1658,21 +1954,25 @@ const debugMoves = {
 export const OshiPush = {
   name: 'oshi-push',
 
-  setup: (_ctx, setupData) => ({
+  setup: (ctx, setupData) => ({
     sandbox: !!(setupData && setupData.sandbox), // a test match: the debug moves below are allowed
     sbCounter: 0,
     choices: [], // decisions waiting for a player (pick a card or platform); the first one is active
     afterChoices: null, // whose turn ends once every decision is made
+    resolvingActions: [],
+    clashPending: null,
+    immediateWin: null,
+    loser: null,
     choiceSeq: 0,
     round: 1,
-    firstPlayer: '0', // swaps every round
+    firstPlayer: setupData?.firstPlayer ?? String((ctx?.random?.Die?.(2) ?? 1) - 1), // randomly determined (Rule 5.2.6), swaps every round
     passed: { 0: false, 1: false },
     actionLock: { 0: false, 1: false },
+    clashActionsPlayed: { 0: 0, 1: 0 },
     roundRewards: { 0: [], 1: [] }, // Clash Rewards cards gave a persona for this round
     anyPlatform: { 0: false, 1: false }, // Clip Out of Context: Content may be played on any platform this round
     costUp: { 0: 0, 1: 0 }, // Fashionista: extra 🟡 your Content costs this round
     flipped: { 0: 0, 1: 0 }, // Premium cards flipped this round (Show Feet)
-    platformHold: null, // the player who may still play a Platform Phase card (So Baby) after deploying
     notice: null, // the latest public "revealed ..." event, shown to both players
     phase: 'deckSelect', // the current phase's name (set when each phase begins), so card text can ask "during a clash"
     autoPass: { 0: false, 1: false }, // 'Pass all': passing automatically for the rest of the phase
@@ -1685,19 +1985,20 @@ export const OshiPush = {
     clashSequence: [0, 1, 2], // platform indexes in the order they clash this round
     clashIndex: 0, // which of them is clashing now (3 = all done)
     platforms: [
-      { name: 'LEFT', type: 'Gaming', pop: { 0: 0, 1: 0 }, threshold: 3, subValue: 100000, cards: { 0: [], 1: [] }, actions: { 0: [], 1: [] }, mods: { 0: 0, 1: 0 }, clashMods: { 0: 0, 1: 0 }, pmods: { 0: 0, 1: 0 }, clashPmods: { 0: 0, 1: 0 } },
-      { name: 'CENTER', type: 'Music', pop: { 0: 0, 1: 0 }, threshold: 4, subValue: 200000, cards: { 0: [], 1: [] }, actions: { 0: [], 1: [] }, mods: { 0: 0, 1: 0 }, clashMods: { 0: 0, 1: 0 }, pmods: { 0: 0, 1: 0 }, clashPmods: { 0: 0, 1: 0 } },
-      { name: 'RIGHT', type: 'Lifestyle', pop: { 0: 0, 1: 0 }, threshold: 3, subValue: 100000, cards: { 0: [], 1: [] }, actions: { 0: [], 1: [] }, mods: { 0: 0, 1: 0 }, clashMods: { 0: 0, 1: 0 }, pmods: { 0: 0, 1: 0 }, clashPmods: { 0: 0, 1: 0 } },
+      { name: 'LEFT', type: 'Gaming', pop: { 0: 0, 1: 0 }, threshold: 3, subValue: 100000, cards: { 0: [], 1: [] }, actions: { 0: [], 1: [] }, mods: { 0: 0, 1: 0 }, clashMods: { 0: 0, 1: 0 }, pmods: { 0: 0, 1: 0 }, clashPmods: { 0: 0, 1: 0 }, personaSet: {}, clashPersonaSet: {} },
+      { name: 'CENTER', type: 'Music', pop: { 0: 0, 1: 0 }, threshold: 4, subValue: 200000, cards: { 0: [], 1: [] }, actions: { 0: [], 1: [] }, mods: { 0: 0, 1: 0 }, clashMods: { 0: 0, 1: 0 }, pmods: { 0: 0, 1: 0 }, clashPmods: { 0: 0, 1: 0 }, personaSet: {}, clashPersonaSet: {} },
+      { name: 'RIGHT', type: 'Lifestyle', pop: { 0: 0, 1: 0 }, threshold: 3, subValue: 100000, cards: { 0: [], 1: [] }, actions: { 0: [], 1: [] }, mods: { 0: 0, 1: 0 }, clashMods: { 0: 0, 1: 0 }, pmods: { 0: 0, 1: 0 }, clashPmods: { 0: 0, 1: 0 }, personaSet: {}, clashPersonaSet: {} },
     ],
     personaLocations: { 0: null, 1: null },
     players: {
-      0: { bits: 7, subs: 0, hand: [], deck: [], persona: null, upgrades: [], cameo: null, trash: [], played: { Action: 0, Content: 0 }, activations: 0, activationsTotal: 0, merch: null, contentDiscount: 0, nextClashStars: 0, platformCards: [], deckReady: false, mulliganDone: false, mulliganed: false },
-      1: { bits: 7, subs: 0, hand: [], deck: [], persona: null, upgrades: [], cameo: null, trash: [], played: { Action: 0, Content: 0 }, activations: 0, activationsTotal: 0, merch: null, contentDiscount: 0, nextClashStars: 0, platformCards: [], deckReady: false, mulliganDone: false, mulliganed: false },
+      0: { bits: 7, subs: 0, hand: [], deck: [], persona: null, upgrades: [], cameo: null, trash: [], played: { Action: 0, Content: 0 }, firstPlayAtUpgrade: null, activations: 0, activationsTotal: 0, merch: null, contentDiscount: 0, nextClashStars: 0, platformCards: [], deckReady: false, mulliganDone: false, mulliganed: false },
+      1: { bits: 7, subs: 0, hand: [], deck: [], persona: null, upgrades: [], cameo: null, trash: [], played: { Action: 0, Content: 0 }, firstPlayAtUpgrade: null, activations: 0, activationsTotal: 0, merch: null, contentDiscount: 0, nextClashStars: 0, platformCards: [], deckReady: false, mulliganDone: false, mulliganed: false },
     },
   }),
 
-  // The game ends the moment a player reaches WIN_SUBS subscribers (checked after every move).
+  // The game ends immediately on WIN_SUBS subscribers or empty-deck draw loss (Section 11).
   endIf: ({ G }) => {
+    if (G.loser) return { winner: other(G.loser) };
     const s0 = G.players['0'].subs, s1 = G.players['1'].subs;
     if (s0 < WIN_SUBS && s1 < WIN_SUBS) return undefined;
     return s0 === s1 ? { draw: true } : { winner: s0 > s1 ? '0' : '1' };
@@ -1709,10 +2010,10 @@ export const OshiPush = {
     for (const id of ['0', '1']) {
       copy.players[id].deck = copy.players[id].deck.map(() => ({ hidden: true }));
       if (G.players[id].deck.length && isTopRevealed(G, id)) copy.players[id].deck[0] = G.players[id].deck[0]; // the revealed top card is public
+      copy.players[id].platformCards = copy.players[id].platformCards.map(() => ({ hidden: true })); // Rule 4.6.3: Platform Deck order/identity is hidden
       if (id === playerID) continue;
       copy.players[id].hand = copy.players[id].hand.map(() => ({ hidden: true }));
-      copy.players[id].platformCards = copy.players[id].platformCards.map(() => ({ hidden: true }));
-      for (const pl of copy.platforms) pl.cards[id] = pl.cards[id].map((c) => (c.faceDown ? { id: c.id, type: 'Content', name: 'Face-down card', faceDown: true, cost: 2, inf: FACE_DOWN_STARS, mod: c.mod, exhausted: c.exhausted, effects: [], text: '' } : c)); // you see THAT it is there, not WHAT it is
+      for (const pl of copy.platforms) pl.cards[id] = pl.cards[id].map((c) => (c.faceDown ? { id: c.id, type: 'Content', name: 'Face-down card', faceDown: true, cost: 2, inf: FACE_DOWN_STARS, mod: c.mod, clashMod: c.clashMod, setInf: c.setInf, clashSetInf: c.clashSetInf, doublePrint: c.doublePrint, exhausted: c.exhausted, effects: [], text: '' } : c)); // you see THAT it is there, not WHAT it is
     }
     return copy;
   },
@@ -1782,8 +2083,7 @@ export const OshiPush = {
       endIf: ({ G }) => G.platforms.every((p) => p.card),
     },
 
-    // 1. Turn player deploys first (alternates each round), then the other player
-    //    deploys with the first persona already visible.
+    // 1. Content Phase step 6.2.2: Turn player deploys first (alternates each round), then the other player deploys.
     deployment: {
       next: 'content',
       turn: {
@@ -1792,30 +2092,17 @@ export const OshiPush = {
           next: ({ ctx }) => (ctx.playOrderPos + 1) % ctx.numPlayers,
         },
       },
-      onBegin: ({ G }) => { G.platformHold = null; },
       moves: {
         ...debugMoves,
         deployPersona: ({ G, playerID, events }, platformIndex) => {
           if (![0, 1, 2].includes(platformIndex)) return INVALID_MOVE;
           if (G.personaLocations[playerID] !== null) return INVALID_MOVE;
           G.personaLocations[playerID] = platformIndex;
-          if (canPlatformPlay(G, playerID)) { G.platformHold = playerID; return; } // keep the turn: you may play So Baby now
-          if (G.personaLocations[other(playerID)] === null) events.endTurn();
-        },
-        // Play a card that says it can be played during the Platform Phase (on your Persona's platform), then your turn ends.
-        playCard: (args, cardId, platformIndex, x) => {
-          if (args.G.platformHold !== args.playerID) return INVALID_MOVE;
-          if (playCard(platformPhaseCard)(args, cardId, platformIndex, x, 'hand') === INVALID_MOVE) return INVALID_MOVE;
-          args.G.platformHold = null;
-        },
-        makeChoice,
-        endPlatformTurn: ({ G, playerID, events }) => {
-          if (G.platformHold !== playerID || G.choices.length) return INVALID_MOVE;
-          G.platformHold = null;
+          updateFlipConditions(G);
           if (G.personaLocations[other(playerID)] === null) events.endTurn();
         },
       },
-      endIf: ({ G }) => G.personaLocations['0'] !== null && G.personaLocations['1'] !== null && G.platformHold == null && G.choices.length === 0,
+      endIf: ({ G }) => G.personaLocations['0'] !== null && G.personaLocations['1'] !== null,
     },
 
     // 2. Alternating turns; phase ends when both players pass in a row.
@@ -1823,6 +2110,7 @@ export const OshiPush = {
       next: 'clashOrder',
       onBegin: ({ G }) => {
         G.passed = { 0: false, 1: false };
+        updateFlipConditions(G);
       },
       turn: inPlayTurns(contentPass),
       moves: {
@@ -1855,9 +2143,12 @@ export const OshiPush = {
           G.clashSequence = direction === 'LEFT_TO_RIGHT' ? [0, 1, 2] : [2, 1, 0];
           G.clashIndex = 0;
           G.clashLog = [];
+          G.clashPending = null;
+          G.immediateWin = null;
           G.passed = { 0: false, 1: false };
           G.directionChosen = true;
           startOfClash(G, G.clashSequence[0]);
+          updateFlipConditions(G);
         },
       },
       endIf: ({ G }) => G.directionChosen,
@@ -1865,12 +2156,12 @@ export const OshiPush = {
     },
 
     // 3b. Clash: one clash per platform, in the chosen order. Players alternate playing Action cards on the platform
-    //     that is clashing (or passing). When both pass, that platform resolves and the next platform's clash begins.
+    //     that is clashing (or So Baby on their Persona's Platform), or passing.
     clash: {
       next: 'clashResults',
       turn: inPlayTurns(clashPassMove),
-      moves: { ...debugMoves, playCard: playCard((c) => c.type === 'Action'), passTurn: clashPassMove(false), togglePassAll: togglePassAll(clashPassMove), makeChoice, discardCard, activate, activateCard, flipCard, discardAbility },
-      endIf: ({ G }) => G.clashIndex >= 3 && !G.choices.length, // a Clash Reward decision must be answered first
+      moves: { ...debugMoves, playCard: playCard((c) => c.type === 'Action' || platformPhaseCard(c)), passTurn: clashPassMove(false), togglePassAll: togglePassAll(clashPassMove), makeChoice, discardCard, activate, activateCard, flipCard, discardAbility },
+      endIf: ({ G }) => G.clashIndex >= 3 && !G.clashPending && !G.choices.length && discardNeed(G, '0', false) === 0 && discardNeed(G, '1', false) === 0,
       onEnd: resetPassed,
     },
 
@@ -1880,19 +2171,19 @@ export const OshiPush = {
       turn: { activePlayers: ActivePlayers.ALL },
       onBegin: ({ G }) => {
         G.clashAcks = { 0: false, 1: false };
-        // "At the start of the Refresh Phase: ... you may return this card to your hand" (Dragon Deez)
-        for (const id of ['0', '1']) G.platforms.forEach((pl, i) => pl.cards[id].forEach((c) => {
+        // "At the start of the Refresh Phase: ... you may return this card to your hand" (Dragon Deez) in First Player order
+        for (const id of turnOrder(G)) G.platforms.forEach((pl, i) => pl.cards[id].forEach((c) => {
           for (const fx of fxOf(c, 'refreshReturn')) {
             if (fx.persona && nameKey(G.players[id].persona?.name) !== nameKey(fx.persona)) continue;
             pushChoice(G, { actor: id, player: id, idx: i, source: c.name, kind: 'card', min: 0, prompt: `${c.name}: you may return it to your hand`,
               options: [{ key: `c|${i}|${id}|${c.id}`, kind: 'card', name: c.name, art: c.art, owner: id, platform: i, cost: c.cost }], action: { do: 'return' } });
           }
         }));
-        // Round income and draw, so the hand limit is checked with the new card included.
-        for (const pId of ['0', '1']) {
+        // 6.6.2-5: Personas return to Studio, income and draw in First Player order.
+        for (const pId of turnOrder(G)) {
+          G.personaLocations[pId] = null;
           G.players[pId].bits += Number(activePersona(G, pId)?.gems) || 0;
-          const drawn = G.players[pId].deck.shift();
-          if (drawn) G.players[pId].hand.push(drawn);
+          drawCards(G, pId, 1);
         }
       },
       moves: {
@@ -1905,23 +2196,24 @@ export const OshiPush = {
         },
       },
       endIf: ({ G }) => G.clashAcks['0'] && G.clashAcks['1'],
-      // Round reset: remove personas, swap first player.
+      // Round reset: swap first player, clear round effects.
       onEnd: ({ G }) => {
-        for (const p of G.platforms) for (const id of ['0', '1']) { for (const c of p.actions[id]) delete c.mod; G.players[id].trash.push(...p.actions[id]); } // played Actions go to the Trash
+        for (const p of G.platforms) for (const id of ['0', '1']) { for (const c of p.actions[id]) delete c.mod; G.players[id].trash.push(...p.actions[id]); }
         G.roundRewards = { 0: [], 1: [] };
         G.anyPlatform = { 0: false, 1: false };
         G.costUp = { 0: 0, 1: 0 };
         G.notice = null;
         for (const id of ['0', '1']) delete G.players[id].topShown;
         G.flipped = { 0: 0, 1: 0 };
-        for (const p of G.platforms) { p.playedHere = { 0: 0, 1: 0 }; p.actionsPlayed = { 0: 0, 1: 0 }; p.forceWin = null; p.noPop = { 0: false, 1: false }; p.lockContent = { 0: false, 1: false }; p.pexh = { 0: false, 1: false }; for (const id of ['0', '1']) for (const c of p.cards[id]) delete c.exhausted; } // Exhaust lasts until the next round
+        G.clashActionsPlayed = { 0: 0, 1: 0 };
+        for (const p of G.platforms) { p.playedHere = { 0: 0, 1: 0 }; p.actionsPlayed = { 0: 0, 1: 0 }; p.forceWin = null; p.noPop = { 0: false, 1: false }; p.lockContent = { 0: false, 1: false }; p.pexh = { 0: false, 1: false }; p.personaSet = {}; p.clashPersonaSet = {}; for (const id of ['0', '1']) for (const c of p.cards[id]) { delete c.exhausted; delete c.flipMet; delete c.setInf; delete c.clashSetInf; delete c.doublePrint; } }
         for (const pl of G.platforms) pl.used = {}; // "the first time ..." platform rules (Iori's Den) refresh
         for (const id of ['0', '1']) G.players[id].merch = null; // Phase Warehouse: declare your merch again next round
         for (const pl of G.platforms) for (const id of ['0', '1']) for (const c of pl.cards[id]) delete c.used; // Activate abilities refresh
         for (const p of G.platforms) { p.actions = { 0: [], 1: [] }; p.mods = { 0: 0, 1: 0 }; p.clashMods = { 0: 0, 1: 0 }; p.pmods = { 0: 0, 1: 0 }; p.clashPmods = { 0: 0, 1: 0 }; }
-        G.actionLock = { 0: false, 1: false }; // action cards, star changes and locks last one clash
+        G.actionLock = { 0: false, 1: false };
         for (const pl of G.platforms) for (const id of ['0', '1']) for (const c of pl.cards[id]) { delete c.mod; delete c.clashMod; } // this-round star changes on Content cards
-        for (const id of ['0', '1']) { G.players[id].contentDiscount = 0; G.players[id].nextClashStars = 0; }
+        for (const id of ['0', '1']) { G.players[id].contentDiscount = 0; G.players[id].nextClashStars = 0; G.players[id].firstPlayAtUpgrade = null; }
         G.personaLocations = { 0: null, 1: null };
         G.pendingDiscard = { 0: 0, 1: 0 };
         for (const pId of ['0', '1']) { G.players[pId].played = { Action: 0, Content: 0 }; G.players[pId].activations = 0; }

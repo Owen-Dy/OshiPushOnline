@@ -191,7 +191,8 @@ export const CARDS = [
       {
         "type": "personaInf",
         "target": "self",
-        "amount": 7
+        "amount": 7,
+        "duration": "round"
       },
       {
         "type": "movePersona",
@@ -389,6 +390,7 @@ export const CARDS = [
     "effects": [
       {
         "type": "pickCard",
+        "duration": "round",
         "prompt": "Dragon Deez: choose an opposing Content card on this platform to lose -4 ⭐ this round",
         "pick": {
           "scope": "here",
@@ -894,7 +896,8 @@ export const CARDS = [
             "prompt": "Gomi Kuma: delete 1 of your Content cards on any platform, then draw 2 cards",
             "pick": {
               "scope": "any",
-              "owner": "mine"
+              "owner": "mine",
+              "deletable": true
             },
             "then": {
               "do": "delete",
@@ -1463,12 +1466,13 @@ export const CARDS = [
     "effects": [
       {
         "type": "clashReward",
-        "text": "You may play 1 Content card with 🟡3 or less on this Platform for free.",
+        "text": "You may play 1 Content card with 🟡3 or less on Pipkin Pippa's Platform for free.",
         "effects": [
           {
             "type": "playHandFree",
             "costMax": 3,
-            "prompt": "Pippa The Rippa: you may play a Content card with 🟡3 or less from your hand on this platform for free"
+            "to": "persona",
+            "prompt": "Pippa The Rippa: you may play a Content card with 🟡3 or less from your hand on Pipkin Pippa's platform for free"
           }
         ]
       }
@@ -1491,9 +1495,9 @@ export const CARDS = [
     "effects": [
       {
         "type": "pickCard",
-        "prompt": "Vomit Drawer: delete an opposing Content card on this platform with 6 ⭐ or less",
+        "prompt": "Vomit Drawer: delete an opposing Content card with 6 ⭐ or less",
         "pick": {
-          "scope": "here",
+          "scope": "any",
           "owner": "opp",
           "starsMax": 6
         },
@@ -1554,6 +1558,7 @@ export const CARDS = [
     "effects": [
       {
         "type": "pickCard",
+        "duration": "round",
         "prompt": "FAQ YU: choose a Persona or Content card; it gains ⭐ equal to the cards in your hand this round",
         "pick": {
           "scope": "any",
@@ -2929,7 +2934,8 @@ export const CARDS = [
         "type": "activate",
         "effects": [
           {
-            "type": "revealTopCost"
+            "type": "revealTopCost",
+            "duration": "round"
           }
         ]
       }
@@ -3667,6 +3673,7 @@ export const CARDS = [
     "effects": [
       {
         "type": "pickCard",
+        "duration": "round",
         "prompt": "ADpocalypse: choose an opposing Content card on this platform to lose -2 ⭐ this round",
         "pick": {
           "scope": "here",
@@ -3784,6 +3791,7 @@ export const CARDS = [
     "effects": [
       {
         "type": "pickCard",
+        "duration": "round",
         "prompt": "Campfire Guitar: choose an opposing Content card on this platform; its ⭐ becomes 0 this round",
         "pick": {
           "scope": "here",
@@ -4154,7 +4162,8 @@ export const CARDS = [
         "then": [
           {
             "type": "selfMod",
-            "amount": 2
+            "amount": 2,
+            "duration": "round"
           }
         ]
       }
@@ -4459,6 +4468,7 @@ export const CARDS = [
     "effects": [
       {
         "type": "pickCard",
+        "duration": "round",
         "prompt": "Confessional Stream: choose one of your other Content cards; it gains +4 ⭐ this round",
         "pick": {
           "scope": "any",
@@ -4670,7 +4680,8 @@ export const CARDS = [
     "effects": [
       {
         "type": "selfMod",
-        "amount": 10
+        "amount": 10,
+        "duration": "round"
       },
       {
         "type": "kickback",
@@ -5142,7 +5153,8 @@ export const CARDS = [
       {
         "type": "personaInf",
         "target": "self",
-        "amount": 5
+        "amount": 5,
+        "duration": "round"
       },
       {
         "type": "draw",
@@ -5622,7 +5634,8 @@ export const CARDS = [
       {
         "type": "personaInf",
         "target": "self",
-        "amount": 10
+        "amount": 10,
+        "duration": "round"
       }
     ]
   },
@@ -5656,9 +5669,6 @@ export const CARDS = [
     "cost": 3,
     "inf": 5,
     "gems": 4,
-    "playOnly": {
-      "persona": "LineChu"
-    },
     "text": "While you have a face-up Premium Content card: LineChu gains +2 ⭐.\r\n\r\nYour Premium Content cards on LineChu's Platform can't be deleted by opposing effects.\r\n\r\nDISCARD Move your Persona to this Platform. Use only during a clash.",
     "art": "art/gen2/The Bottom Line.png",
     "class": "Sugoi",
@@ -5670,7 +5680,7 @@ export const CARDS = [
       {
         "type": "personaBonus",
         "when": {
-          "faceUpPremiumHere": true
+          "faceUpPremium": true
         },
         "amount": 2
       },
@@ -5695,9 +5705,6 @@ export const CARDS = [
     "cost": 7,
     "inf": 6,
     "gems": 6,
-    "playOnly": {
-      "persona": "LineChu"
-    },
     "text": "While you have a face-up Premium Content card: LineChu gains +4 ⭐.\r\n\r\nYour Premium Content cards on LineChu's Platform can't be deleted by opposing effects.\r\n\r\nDISCARD Move your Persona to this Platform. Use only during a clash.",
     "art": "art/gen2/Femboy Princess.png",
     "class": "Yabai",
@@ -5709,7 +5716,7 @@ export const CARDS = [
       {
         "type": "personaBonus",
         "when": {
-          "faceUpPremiumHere": true
+          "faceUpPremium": true
         },
         "amount": 4
       },
@@ -5870,9 +5877,6 @@ export const CARDS = [
     "cost": 6,
     "inf": 6,
     "gems": 5,
-    "playOnly": {
-      "persona": "LineChu"
-    },
     "text": "While you have a face-up Premium Content card on this Platform: LineChu gains +3 ⭐.\r\n\r\nYour Premium Content cards on LineChu's Platform can't be deleted by opposing effects.\r\n\r\nDISCARD Move your Persona to this Platform. Use only during a clash.",
     "art": "art/gen2/Bepis Addict.png",
     "class": "Yabai",
@@ -5926,6 +5930,7 @@ export const CARDS = [
         "type": "flipOne",
         "optional": true,
         "personaPerFaceUp": 4,
+        "duration": "round",
         "prompt": "Powered by Bepis: you may flip one of your face-down Premium Content cards face-up"
       }
     ]
@@ -6487,7 +6492,8 @@ export const CARDS = [
         "then": [
           {
             "type": "selfMod",
-            "amount": 3
+            "amount": 3,
+            "duration": "round"
           }
         ]
       }
@@ -7234,6 +7240,7 @@ export const CARDS = [
         "effects": [
           {
             "type": "pickCard",
+            "duration": "round",
             "prompt": "CUSTODY BATTLE: choose a Content card on an adjacent platform; it gains +3 ⭐ this round",
             "pick": {
               "scope": "adjacent",
@@ -7980,6 +7987,7 @@ export const CARDS = [
         "whenFlipped": [
           {
             "type": "pickCard",
+            "duration": "round",
             "prompt": "Spray Streamer: set an opposing Content card's ⭐ to 0 this round",
             "pick": {
               "scope": "here",
@@ -8018,7 +8026,8 @@ export const CARDS = [
         "whenFlipped": [
           {
             "type": "selfMod",
-            "amount": 10
+            "amount": 10,
+            "duration": "round"
           }
         ]
       }
@@ -8204,7 +8213,8 @@ export const CARDS = [
       {
         "type": "personaInf",
         "target": "opponent",
-        "amount": -3
+        "amount": -3,
+        "duration": "round"
       }
     ]
   },
@@ -8588,16 +8598,13 @@ export const CARDS = [
         "pick": {
           "scope": "any",
           "owner": "mine",
-          "faceUpPremium": true
+          "faceUpPremium": true,
+          "deletable": true
         },
         "then": {
-          "do": "delete"
+          "do": "delete",
+          "bits": 2
         }
-      },
-      {
-        "type": "bits",
-        "target": "self",
-        "amount": 2
       }
     ]
   },
@@ -8675,6 +8682,7 @@ export const CARDS = [
       {
         "type": "selfMod",
         "amount": 3,
+        "duration": "round",
         "if": {
           "oppPersonaHere": true
         }
@@ -8707,7 +8715,8 @@ export const CARDS = [
           {
             "type": "personaInf",
             "target": "self",
-            "amount": 5
+            "amount": 5,
+            "duration": "round"
           }
         ]
       }
@@ -8935,9 +8944,9 @@ export const CARDS = [
     "effects": [
       {
         "type": "pickCard",
-        "prompt": "It Should've Been Me!: exhaust an opposing Content card or Persona on this platform (it is set to 0 ⭐ until the next round)",
+        "prompt": "It Should've Been Me!: exhaust an opposing Content card or Persona",
         "pick": {
-          "scope": "here",
+          "scope": "any",
           "owner": "opp",
           "persona": true
         },
@@ -9332,7 +9341,8 @@ export const CARDS = [
       {
         "type": "personaInf",
         "target": "self",
-        "amount": 2
+        "amount": 2,
+        "duration": "round"
       },
       {
         "type": "playTop"

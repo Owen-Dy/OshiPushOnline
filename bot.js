@@ -54,11 +54,6 @@ export function candidateMoves(state, me) {
     }
 
     case 'deployment': {
-      if (myTurn && G.platformHold === me) { // Platform Phase: play So Baby if it can be played, then say you are done
-        const loc = G.personaLocations[me];
-        const plays = you.hand.filter((c) => platformPhaseCard(c) && playCost(G, me, c, loc) <= you.bits).map((c) => ['playCard', c.id, loc]);
-        return [...plays, ['endPlatformTurn']];
-      }
       if (!myTurn || G.personaLocations[me] !== null) return [];
       return deployOrder(G, me).map((i) => ['deployPersona', i]);
     }
@@ -78,7 +73,9 @@ export function candidateMoves(state, me) {
 
     case 'clash': {
       if (!myTurn) return [];
-      return [...flips(state, me), ...topPlays(G, me, phase), ...clashPlays(G, me), ['passTurn']];
+      const loc = G.personaLocations[me];
+      const platCards = loc === null ? [] : you.hand.filter((c) => platformPhaseCard(c) && playCost(G, me, c, loc) <= you.bits).map((c) => ['playCard', c.id, loc]);
+      return [...flips(state, me), ...topPlays(G, me, phase), ...platCards, ...clashPlays(G, me), ['passTurn']];
     }
 
     case 'clashResults':
@@ -142,15 +139,17 @@ function flips(state, me) {
 // ---------- the revealed top card (AVId Gummy Worm Enjoyer): play it for free ----------
 function topPlays(G, me, phase) {
   const top = G.players[me].deck[0], loc = G.personaLocations[me];
-  if (!top || loc === null || !canPlayFromTop(G, me, top)) return [];
-  if (phase === 'clash' && loc !== G.clashSequence[G.clashIndex]) return [];
-  return [['playCard', top.id, loc, undefined, 'deck']];
+  if (!top || !canPlayFromTop(G, me, top)) return [];
+  const target = phase === 'clash'
+    ? (top.type === 'Action' ? G.clashSequence[G.clashIndex] : (platformPhaseCard(top) ? loc : null))
+    : (canPlayAnywhere(G, me, top) ? (loc ?? 0) : loc);
+  if (target === null || target === undefined) return [];
+  return [['playCard', top.id, target, undefined, 'deck']];
 }
 
 // ---------- Content phase ----------
 function contentPlays(G, me) {
   const you = G.players[me], at = G.personaLocations[me];
-  if (at === null) return [];
   const actions = you.hand.filter((c) => c.type === 'Action' && cardPlayable(c, you.persona, 'clash'));
   const reserve = actions.length ? Math.min(2, Math.min(...actions.map((c) => Math.max(1, c.cost)))) : 0; // Bits kept for the clash
   const list = [];
@@ -159,7 +158,7 @@ function contentPlays(G, me) {
     if (card.xCost) continue;
     if (card.type === 'Upgrade' && !upgradeFits(card, you.persona)) continue;
     if (!cardPlayable(card, you.persona, 'content')) continue;
-    const places = canPlayAnywhere(G, me, card) ? [0, 1, 2] : [at];
+    const places = canPlayAnywhere(G, me, card) ? [0, 1, 2] : (at === null ? [] : [at]);
     for (const i of places) {
       const cost = playCost(G, me, card, i);
       if (cost > you.bits || contentBlocked(G, me, card, i)) continue;

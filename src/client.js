@@ -14,8 +14,8 @@ const img = (src, cls = '') => {
   const fail = src === CARD_BACK ? `this.onerror=null;this.src='${CARD_BACK_FALLBACK}'` : "this.style.visibility='hidden'";
   return `<img class="${cls}" src="${url(src)}" alt="" onerror="${fail}">`;
 };
-const pile = (n, top) => (top && !top.hidden // a revealed top card (La Avispa Nectarina) is shown to both players
-  ? `<div class="pile revealed" title="Revealed top card: ${esc(top.name)} (🟡${top.cost}${top.text ? ' - ' + esc(top.text) : ''})">${img(top.art)}<span class="count">${n}</span><span class="top">${esc(top.name)}</span></div>`
+const pile = (n, top, canPlayTop = false) => (top && !top.hidden // a revealed top card (La Avispa Nectarina) is shown to both players
+  ? `<div class="pile revealed" title="Revealed top card: ${esc(top.name)} (🟡${top.cost}${top.text ? ' - ' + esc(top.text) : ''})">${img(top.art)}<span class="count">${n}</span>${canPlayTop ? `<button type="button" class="top" data-topcard="${esc(top.id)}">${esc(top.name)}</button>` : `<span class="top">${esc(top.name)}</span>`}</div>`
   : `<div class="pile" title="Deck">${img(CARD_BACK)}<span class="count">${n}</span></div>`);
 const params = new URLSearchParams(location.search);
 const matchID = params.get('match');
@@ -201,15 +201,14 @@ function startGame() {
     const need = discardNeed(G, playerID, phase === 'clashResults'); // cards you must still discard
     const busy = G.choices.length > 0; // a decision (pick a card or platform) is waiting
     const curPlat = phase === 'clash' ? G.clashSequence[G.clashIndex] : null; // the platform clashing right now
-    const hold = phase === 'deployment' && G.platformHold === playerID; // Platform Phase: you may still play So Baby
-    const myTurn = ((phase === 'content' || phase === 'clash') && ctx.currentPlayer === playerID) || hold;
-    const typeOK = (c) => hold ? platformPhaseCard(c) : phase === 'clash' ? c.type === 'Action' : c.type === 'Content' || c.type === 'Action' || c.type === 'Cameo' || upgradeFits(c, me.persona);
+    const myTurn = (phase === 'content' || phase === 'clash') && ctx.currentPlayer === playerID;
+    const typeOK = (c) => phase === 'clash' ? c.type === 'Action' || platformPhaseCard(c) : c.type === 'Content' || c.type === 'Action' || c.type === 'Cameo' || upgradeFits(c, me.persona);
     const myLoc = G.personaLocations[playerID];
-    // Can this card be played on platform i right now? zone: 'hand', or 'trash' for cards that say they can be played from the Trash.
+    // Can this card be played on platform i right now? zone: 'hand', 'trash', or 'deck'.
     const playableAt = (c, i, zone = 'hand') => {
-      if (need > 0 || busy || !myTurn || myLoc === null || !typeOK(c) || (zone === 'trash' && !canPlayFromTrash(c)) || (zone === 'deck' && !canPlayFromTop(G, playerID, c))) return false;
+      if (need > 0 || busy || !myTurn || !typeOK(c) || (zone === 'trash' && !canPlayFromTrash(c)) || (zone === 'deck' && !canPlayFromTop(G, playerID, c))) return false;
       if (myLoc !== i && !canPlayAnywhere(G, playerID, c) && !(c.type === 'Action' && (phase === 'content' || phase === 'clash'))) return false; // Guerrilla Stream, Drop In Call, Clip Out of Context; Actions can be played anywhere in Content/Clash
-      if (phase === 'clash' && i !== curPlat) return false; // only the platform clashing now; your Persona need not be here
+      if (phase === 'clash' && !platformPhaseCard(c) && i !== curPlat) return false; // only the platform clashing now (except So Baby which attaches to your Persona)
       const cost = zone === 'deck' ? 0 : playCost(G, playerID, c, i); // free from the top of your deck
       return cost <= me.bits && cardPlayable(c, me.persona, phase) && !contentBlocked(G, playerID, c, i) &&
         effectsPlayable(G, playerID, c, i, me.bits - cost) && !(c.type === 'Action' && G.actionLock[playerID]);
@@ -257,9 +256,9 @@ function startGame() {
       : phase === 'mulligan' ? (me.mulliganDone ? 'Waiting for your opponent to decide…' : 'Keep your starting hand, or mulligan it (once)')
       : phase === 'clashOrder' ? (G.firstPlayer === playerID ? 'You are the turn player: choose which platform resolves first' : 'Your opponent (the turn player) is choosing which platform resolves first…')
       : phase === 'deployment'
-        ? (myDeploy ? 'Your turn: deploy your persona on a platform' : hold ? 'Platform Phase: you may play a card that can be played now (So Baby), or press Done' : G.platformHold ? 'Your opponent is deciding whether to play a Platform Phase card…' : 'Opponent is deploying their persona…')
+        ? (myDeploy ? 'Your turn: deploy your persona on a platform' : 'Opponent is deploying their persona…')
         : phase === 'content' || phase === 'clash'
-          ? ((myTurn ? 'Your turn' : "Opponent's turn") + (phase === 'clash' ? ` - Clash ${G.clashIndex + 1} of 3 at ${G.platforms[curPlat].name}: play an Action card here or pass` : ' - Content phase') + (G.passed[other] ? ' (opponent has passed)' : '') + (G.passed[playerID] ? ' (you have passed)' : '') + (G.autoPass[playerID] ? ' (you are passing for the rest of this phase)' : '') + (G.autoPass[other] ? ' (opponent is passing for the rest of this phase)' : '') + (G.actionLock[playerID] ? ' (your Actions are locked this clash)' : ''))
+          ? ((myTurn ? 'Your turn' : "Opponent's turn") + (phase === 'clash' ? ` - Clash ${G.clashIndex + 1} of 3 at ${G.platforms[curPlat].name}: play a card here or pass` : ' - Content phase') + (G.passed[other] ? ' (opponent has passed)' : '') + (G.passed[playerID] ? ' (you have passed)' : '') + (G.autoPass[playerID] ? ' (you are passing for the rest of this phase)' : '') + (G.autoPass[other] ? ' (opponent is passing for the rest of this phase)' : '') + (G.actionLock[playerID] ? ' (your Actions are locked this clash)' : ''))
           : phase === 'clashResults' ? 'Clash resolved' : '';
     if (need > 0) $('turn').textContent = `Discard ${need} card${need > 1 ? 's' : ''}: click the card${need > 1 ? 's' : ''} in your hand that you want to discard`;
 
@@ -372,11 +371,11 @@ function startGame() {
       const playable = canPlayFromTrash(c) && canPlay(c, 'trash');
       return `<div class="cardwrap">${cardBtn(c, 'data-trashcard', c.id === selected && selectedZone === 'trash', playable)}<span class="cond">${playable ? 'Playable from Trash' : 'In Trash'}</span></div>`;
     }).join('');
-    $('mydeck').innerHTML = pile(me.deck.length, me.deck[0]);
+    $('mydeck').innerHTML = pile(me.deck.length, me.deck[0], !!(me.deck[0] && !me.deck[0].hidden && isTopRevealed(G, playerID) && canPlay(me.deck[0], 'deck')));
     const opp = G.players[other];
     $('opp').innerHTML = `<span class="meta">Opponent</span>${pile(opp.deck.length, opp.deck[0])}<div class="minihand">${opp.hand.map(() => img(CARD_BACK, 'cardback')).join('')}</div>`;
 
-    $('pass').textContent = hold ? 'Done (end my Platform Phase)' : 'Pass turn';
+    $('pass').textContent = 'Pass turn';
     $('pass').disabled = !myTurn || need > 0 || busy;
     const inPlay = phase === 'content' || phase === 'clash';
     const on = !!G.autoPass[playerID];
@@ -444,7 +443,7 @@ function startGame() {
       selected = null; selectedZone = 'hand';
     }
   });
-  $('pass').onclick = () => { const s = client.getState(); if (s && s.ctx.phase === 'deployment') client.moves.endPlatformTurn(); else client.moves.passTurn(); };
+  $('pass').onclick = () => client.moves.passTurn();
   $('passall').onclick = () => client.moves.togglePassAll();
   $('activate').onclick = () => client.moves.activate();
   // ---- Sandbox: a test match where you can set up any situation. The server only allows these moves in matches

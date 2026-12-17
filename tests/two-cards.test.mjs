@@ -19,7 +19,7 @@ const cheapContent = CARDS.filter((c) => quiet(c) && c.cost > 0 && c.cost <= 3).
 const game = {
   ...OshiPush,
   playerView: ({ G }) => G,
-  setup: (ctx, d) => ({ ...OshiPush.setup(ctx, d), sandbox: true }),
+  setup: (ctx, d) => ({ ...OshiPush.setup(ctx, { firstPlayer: '0', ...(d || {}) }), sandbox: true }),
   phases: Object.fromEntries(Object.entries(OshiPush.phases).map(([k, ph]) => [k, ph.moves ? { ...ph, moves: { ...ph.moves, testDeck: ({ G }, id, ids) => { G.players[id].deck = ids.map((cid, i) => ({ ...CARDS.find((c) => c.id === cid), id: `t${i}_${cid}` })); }, testClean: ({ G }) => { for (const p of G.platforms) p.card = { ...(p.card || {}), text: 'x', effects: [] }; }, // plain platforms: random ones have rules now
     testTrash: ({ G }, id, cid) => { G.players[id].trash.push({ ...CARDS.find((c) => c.id === cid), id: `tt_${cid}` }); } } } : ph])),
 };
@@ -134,18 +134,17 @@ function setup() {
   as('0', 'playCard', s1.id, 0);
   assert.equal(base(), before + 3 + 2, '+3 stars (+2 from Iori\'s first-Action passive)');
   assert.equal(G().players['0'].bits, 9);
-  // opponent passes, we can't play from trash yet (it is still on the board this clash)
-  assert.equal(G().players['0'].trash.length, 0);
-  // seed the trash, then play from the trash
+  // Action goes to Trash immediately after resolving (Rules 4.8.4 & 7.6.5)
+  assert.equal(G().players['0'].trash.length, 1);
+  // replay the copy from the Trash
   as('1', 'passTurn');
-  as('0', 'testTrash', '0', SCARY);
   const t = G().players['0'].trash[0];
   as('0', 'playCard', t.id, 0, 0, 'trash');
   assert.equal(base(), before + 8, 'another +3 from the Trash (the passive only triggers once)');
   assert.equal(G().players['0'].bits, 8);
   assert.equal(G().players['0'].trash.length, 0, 'left the Trash');
   assert.equal(G().players['0'].deck[G().players['0'].deck.length - 1].name, 'Scary Story Writing', 'bottom of the deck');
-  assert.equal(G().platforms[0].actions['0'].length, 1, 'only the hand-played copy stays on the board');
+  assert.equal(G().platforms[0].actions['0'].length, 0, 'Actions do not remain on the board');
   // a card in the Trash that is not allowed to be replayed
   console.log('Scary Story Writing: ok');
 }

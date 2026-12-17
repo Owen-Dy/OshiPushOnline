@@ -124,9 +124,9 @@ test('a platform that replaces a captured one brings its rules with it', () => {
 
 // ===================== Gen 2 platform effects =====================
 test('Quickipedia: conditional Clash Reward only when you have fewer Subscribers', () => {
-  const t = withWin('Quickipedia'); t.as('0', 'dbgSet', '0', 0); t.as('0', 'dbgSet', '1', 0, 10); win(t);
+  const t = withWin('Quickipedia'); t.as('0', 'dbgSet', '0', 0, 0); t.as('0', 'dbgSet', '1', 0, 10); win(t);
   assert.equal(t.G().players['0'].bits, baseline + 2);
-  const t2 = withWin('Quickipedia'); t2.as('0', 'dbgSet', '0', 10); t2.as('0', 'dbgSet', '1', 0, 10); win(t2);
+  const t2 = withWin('Quickipedia'); t2.as('0', 'dbgSet', '0', 0, 10); t2.as('0', 'dbgSet', '1', 0, 10); win(t2);
   assert.equal(t2.G().players['0'].bits, baseline, 'no reward when tied or ahead');
 });
 test('Goblet: each opponent owes one discard after the Clash Reward', () => {
@@ -134,11 +134,11 @@ test('Goblet: each opponent owes one discard after the Clash Reward', () => {
   assert.equal(t.G().pendingDiscard['1'], 1);
 });
 test('Supreme Planet Lungs: gain 1 💎 per own Content card here', () => {
-  const t = withWin('Supreme Planet Lungs'); t.put('0', 0, 'Charity Event'); win(t);
+  const t = withWin('Supreme Planet Lungs'); t.bits('0', 0); t.put('0', 0, 'Charity Event'); win(t);
   assert.equal(t.G().players['0'].bits, baseline + 2, 'two Content cards = 2 💎');
 });
 test('Blue Butterfly: +3 ⭐ applies to the next clash only', () => {
-  const t = mk({ at0: 1 }); plat(t, 0, 'Blue Butterfly'); t.put('0', 0, 'Charity Event');
+  const t = mk({ at0: 1, at1: 2 }); plat(t, 0, 'Blue Butterfly'); t.put('0', 0, 'Charity Event');
   t.clash(); t.passBoth();
   assert.equal(t.G().players['0'].nextClashStars, 3);
   const before = sideInf(t.G(), 1, '0');
@@ -174,9 +174,9 @@ test('CopyStrike: deletes all of your Content on this Platform', () => {
 test('Garden of Euclase Castle: +5 Persona ⭐ while dominating', () => {
   const t = mk({ p0: persona('Eden') }); plat(t, 0, 'Garden of Euclase Castle');
   const a = sideInf(t.G(), 0, '0'); t.put('0', 0, 'Charity Event');
-  assert.equal(sideInf(t.G(), 0, '0') - a, 4 + 5, 'Content plus dominating platform bonus');
+  assert.equal(sideInf(t.G(), 0, '0') - a, 4 + 1 + 5, 'Content + Eden aura (+1) + dominating platform bonus (+5)');
   t.put('1', 0, 'Marshmallows');
-  assert.equal(sideInf(t.G(), 0, '0') - a, 4, 'bonus stops when no longer dominating');
+  assert.equal(sideInf(t.G(), 0, '0') - a, 4 + 1, 'dominating bonus stops when no longer dominating (Eden aura stays)');
 });
 test('B.B. Nightingale: gain 1 💎 when an opposing Content card leaves this Platform', () => {
   const t = withWin('B.B. Nightingale'); t.put('1', 0, 'Charity Event'); t.give('0', 'Vomit Drawer'); t.play('0', 'Vomit Drawer', 0);
@@ -184,7 +184,7 @@ test('B.B. Nightingale: gain 1 💎 when an opposing Content card leaves this Pl
   assert.equal(t.G().players['0'].bits, 2, 'the platform owner pays 2 💎 for the Action, then gains 1 💎 when opposing Content leaves');
 });
 test('Porcelain Parlor: first Content played here each round moves to another Platform', () => {
-  const t = withWin('Porcelain Parlor'); t.play('0', 'Charity Event', 0);
+  const t = mk(); plat(t, 0, 'Porcelain Parlor'); t.play('0', 'Charity Event', 0);
   assert.equal(t.ch().options.length, 2);
   t.pick('0', '1');
   assert.equal(t.G().platforms[1].cards['0'][0].name, 'Charity Event');
@@ -195,7 +195,7 @@ test('Infinite Library: capture discards the top 4 cards of both decks', () => {
   t.as('0', 'testDeck', '0', ['Charity Event', 'Rage Game', 'Marshmallows', 'Cover Song', 'Instant Replay']);
   t.as('0', 'testDeck', '1', ['Marshmallows', 'Charity Event', 'Rage Game', 'Cover Song', 'Instant Replay']);
   t.as('0', 'dbgSetPop', 0, '0', 8); win(t);
-  assert.equal(t.G().players['0'].trash.length, 4);
+  assert.equal(t.G().players['0'].trash.length, 5, '1 Charity Event deleted on capture + 4 milled');
   assert.equal(t.G().players['1'].trash.length, 4);
   assert.equal(t.G().players['0'].deck.length, 1);
   assert.equal(t.G().players['1'].deck.length, 1);

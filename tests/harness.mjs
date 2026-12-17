@@ -11,7 +11,7 @@ const PIPPA = persona('Pipkin Pippa'), NASA = persona('Utatane Nasa'), IORI = pe
 const game = {
   ...OshiPush,
   playerView: ({ G }) => G,
-  setup: (ctx, d) => ({ ...OshiPush.setup(ctx, d), sandbox: true }),
+  setup: (ctx, d) => ({ ...OshiPush.setup(ctx, { firstPlayer: '0', ...(d || {}) }), sandbox: true }),
   phases: Object.fromEntries(Object.entries(OshiPush.phases).map(([k, ph]) => [k, ph.moves ? { ...ph, moves: { ...ph.moves,
     testDeck: ({ G }, id, names) => { G.players[id].deck = names.map((n, i) => ({ ...card(n), id: `t${i}_${card(n).id}` })); },
     testTrash: ({ G }, id, n) => { G.players[id].trash.push({ ...card(n), id: `tt${G.players[id].trash.length}_${card(n).id}` }); },

@@ -17,30 +17,48 @@ export const copyLimit = (card) => {
 
 // Names are compared ignoring case, punctuation and word order ("Pippa Pipkin" = "Pipkin Pippa").
 export const nameKey = (s = '') => s.toLowerCase().split(/\W+/).filter(Boolean).sort().join(' ');
-// An Upgrade named "Pipkin Pippa, Filippa" belongs to the persona "Pipkin Pippa" and to no other.
+// Gen 2 Upgrades that do not carry "<Persona>, <Subtitle>" in their card name.
+export const UPGRADE_PERSONA = {
+  'Edenia Euclase': 'Eden',
+  'Fluffy Crystal Dragon': 'Eden',
+  'Not a Vampire': 'Captain Camille',
+  'Retired Captain': 'Captain Camille',
+  'Jowol the Caretaker': 'Porcelain Maid',
+  'Damiya The Maternal': 'Porcelain Maid',
+  'Dad That Stepped Up': 'Porcelain Maid',
+  'Scuff Cat': 'Raelice',
+  'Lore Cat': 'Raelice',
+  'Sweaty Tomboy': 'La Avispa Nectarina',
+  'Timeline B': 'La Avispa Nectarina',
+  'The Bottom Line': 'LineChu',
+  'Femboy Princess': 'LineChu',
+  'Bepis Addict': 'LineChu',
+};
+// An Upgrade named "Pipkin Pippa, Filippa" or mapped in UPGRADE_PERSONA belongs to that Persona and no other.
 export const upgradeFits = (card, persona) =>
-  !!persona && card.type === 'Upgrade' && (
+  !!persona && card.type === 'Upgrade' && Boolean(
     nameKey(card.name.split(',')[0]) === nameKey(persona.name) ||
+    (UPGRADE_PERSONA[card.name] && nameKey(UPGRADE_PERSONA[card.name]) === nameKey(persona.name)) ||
     (card.playOnly?.persona && nameKey(card.playOnly.persona) === nameKey(persona.name))
   );
 
 // A main deck card must share the persona's type (Genre) or color (Style). Platforms have neither, so they are exempt.
 const key = (s) => String(s || '').toLowerCase().replace(/[^a-z]/g, ''); // "⬤︎ Purple" -> "purple", "💬 Zatsudan" -> "zatsudan"
 export const normKey = key;
-// "Play only if your Persona is X" cards belong to that persona's deck and no other (the importer reads this into card.playOnly.persona).
+// "[Name]'s deck only" cards belong to that persona's deck and no other (written as a deckOnly effect).
 export const personaOnly = (card, persona) => {
   if (!persona) return false;
-  if (card.playOnly?.persona && nameKey(persona.name) !== nameKey(card.playOnly.persona)) return true;
-  return !platformFits(card, persona); // "X's deck only" written as a deckOnly effect (the Gen 2 Content cards)
+  return !platformFits(card, persona);
 };
 // Which persona a restricted card belongs to, for messages.
-export const personaOnlyName = (card) => card.playOnly?.persona || (card.effects || []).find((fx) => fx.type === 'deckOnly')?.persona || '';
+export const personaOnlyName = (card) => (card.effects || []).find((fx) => fx.type === 'deckOnly')?.persona || card.playOnly?.persona || '';
 export const fitsPersona = (card, persona) => {
-  if (card.type === 'Upgrade') return upgradeFits(card, persona); // Upgrades: their own persona only (type and color don't matter)
-  if (personaOnly(card, persona)) return false; // "Play only if your Persona is X"
-  if (!persona || (!key(persona.style) && !key(persona.genre))) return true;
-  if (!key(card.style) && !key(card.genre)) return true; // colorless / typeless cards fit any persona
-  return (!!key(card.style) && key(card.style) === key(persona.style)) || (!!key(card.genre) && key(card.genre) === key(persona.genre));
+  if (personaOnly(card, persona)) return false; // "[Name]'s deck only" (5.1.8)
+  if (!persona) return true;
+  // Rule 5.1.5 & 5.1.6: must match Persona's color or genre; missing color/genre cannot match.
+  // Upgrades that do not correspond to your Persona may still be included if they match color or genre (5.1.7).
+  return (!!key(card.style) && !!key(persona.style) && key(card.style) === key(persona.style)) ||
+    (!!key(card.genre) && !!key(persona.genre) && key(card.genre) === key(persona.genre));
 };
 
 // "X's deck only" Platforms (Pippa's Quarters, Nasa's Dream ... and Phase Warehouse: "Phase Connect deck only").
@@ -84,11 +102,9 @@ export function validateDeck(deck, byId) {
     if (main.length !== RULES.MAIN) errors.push(`Need ${RULES.MAIN} main deck cards (have ${main.length})`);
     const dup = overLimit(main);
     if (dup.length) errors.push(`Too many copies of: ${dup.join(', ')}`);
-    const wrongUpgrades = persona ? [...new Set(main.filter((c) => c.type === 'Upgrade' && !upgradeFits(c, persona)).map((c) => c.name))] : [];
-    if (wrongUpgrades.length) errors.push(`Upgrades can only be used with their own persona: ${wrongUpgrades.slice(0, 3).join(', ')}${wrongUpgrades.length > 3 ? ` and ${wrongUpgrades.length - 3} more` : ''}`);
     const only = persona ? [...new Set(main.filter((c) => personaOnly(c, persona)).map((c) => c.name))] : [];
     if (only.length) errors.push(`Cards for another persona's deck only: ${only.slice(0, 3).join(', ')}${only.length > 3 ? ` and ${only.length - 3} more` : ''}`);
-    const off = persona ? [...new Set(main.filter((c) => c.type !== 'Upgrade' && !personaOnly(c, persona) && !fitsPersona(c, persona)).map((c) => c.name))] : [];
+    const off = persona ? [...new Set(main.filter((c) => !personaOnly(c, persona) && !fitsPersona(c, persona)).map((c) => c.name))] : [];
     if (off.length) errors.push(`Not ${persona.name}'s type or color: ${off.slice(0, 4).join(', ')}${off.length > 4 ? ` and ${off.length - 4} more` : ''}`);
   }
   return errors;
@@ -99,7 +115,7 @@ export function validateDeck(deck, byId) {
 export function randomDeck(cards, shuffle, personaId) {
   const ofType = (t) => shuffle(cards.filter((c) => c.type === t));
   const persona = personaId ? cards.find((c) => c.id === personaId) : ofType('Persona')[0];
-  const pool = shuffle(cards.filter((c) => (c.type === 'Content' || c.type === 'Action' || c.type === 'Cameo') && fitsPersona(c, persona)));
+  const pool = shuffle(cards.filter((c) => (c.type === 'Content' || c.type === 'Action' || c.type === 'Cameo') && (!c.playOnly?.persona || !persona || nameKey(c.playOnly.persona) === nameKey(persona.name)) && fitsPersona(c, persona)));
   const main = [], copies = {};
   for (let pass = 1; pass <= RULES.MAX_COPIES; pass++) {
     for (const c of pool) {

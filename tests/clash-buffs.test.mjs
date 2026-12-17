@@ -23,13 +23,13 @@ test('Hype / Closed Beta / Sweet Combo on the clashing platform end after the cl
   t.pick('0', 'Closed Beta'); // +5 from Hype, +3 from Closed Beta trigger
   t.turn('0');
   t.play('0', 'Sweet Combo', 0); // +3 to Content on platform 0 (+3 more from Closed Beta)
-  assert.equal(starsOf(t.G(), 0, '0', t.G().platforms[0].cards['0'][0]), 7 + 5 + 3 + 3);
-  assert.equal(t.G().platforms[0].mods['0'], 3);
+  assert.equal(starsOf(t.G(), 0, '0', t.G().platforms[0].cards['0'][0]), 7 + 5 + 3 + 3 + 3);
+  assert.equal(t.G().platforms[0].mods['0'], 0);
 
   t.passBoth(); // finish clash 0, move to platform 1
   assert.equal(t.G().clashIndex, 1);
   assert.equal(starsOf(t.G(), 0, '0', t.G().platforms[0].cards['0'][0]), 7, 'Content card buff ended');
-  assert.equal(t.G().platforms[0].mods['0'], 0, 'Sweet Combo mods ended');
+  assert.equal(t.G().platforms[0].mods['0'], 0, 'Sweet Combo card buff ended');
 });
 
 test('Content buffs targeting ANOTHER platform during a clash (Brother Lover, Take a Shot, Cage Chat) end when moving to the next platform', () => {

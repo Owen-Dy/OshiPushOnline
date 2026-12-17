@@ -1,6 +1,6 @@
 // Headless tests for Content card effects. Run: node tests/content-cards.test.mjs
 import { Client } from 'boardgame.io/dist/cjs/client.js';
-import { OshiPush, starsOf } from '../game.js';
+import { OshiPush, starsOf, sideInf } from '../game.js';
 import { CARDS } from '../cards.js';
 import assert from 'assert';
 
@@ -11,7 +11,7 @@ const PIPPA = persona('Pipkin Pippa'), NASA = persona('Utatane Nasa'), IORI = pe
 const game = {
   ...OshiPush,
   playerView: ({ G }) => G,
-  setup: (ctx, d) => ({ ...OshiPush.setup(ctx, d), sandbox: true }),
+  setup: (ctx, d) => ({ ...OshiPush.setup(ctx, { firstPlayer: '0', ...(d || {}) }), sandbox: true }),
   phases: Object.fromEntries(Object.entries(OshiPush.phases).map(([k, ph]) => [k, ph.moves ? { ...ph, moves: { ...ph.moves,
     testDeck: ({ G }, id, names) => { G.players[id].deck = names.map((n, i) => ({ ...card(n), id: `t${i}_${card(n).id}` })); },
     testTrash: ({ G }, id, n) => { G.players[id].trash.push({ ...card(n), id: `tt${G.players[id].trash.length}_${card(n).id}` }); },
@@ -89,11 +89,12 @@ test('Cringe Song / Dog Food Regret auras', () => {
   const t2 = mk(); const d = t2.put('0', 0, 'Dog Food Regret'), mine = t2.put('0', 0, 'Marshmallows'), theirs = t2.put('1', 0, 'Marshmallows');
   assert.equal(t2.stars('0', 0, mine), 4); assert.equal(t2.stars('1', 0, theirs), 2); assert.equal(t2.stars('0', 0, d), 4);
 });
-test('Cinema Date: opposing Content gives 0 ⭐ during the clash while Dominating', () => {
+test('Cinema Date: opposing Content contributes 0 ⭐ to Platform total during the clash while Dominating', () => {
   const t = mk(); t.put('0', 0, 'Cinema Date'); t.put('0', 0, 'Marshmallows'); const foe = t.put('1', 0, 'Rage Game');
-  assert.equal(t.stars('1', 0, foe), 6, 'not during a clash');
-  t.clash(); assert.equal(t.stars('1', 0, foe), 0);
-  t.put('1', 0, 'Charity Event'); assert.equal(t.stars('1', 0, foe), 6, 'no longer Dominating');
+  assert.equal(sideInf(t.G(), 0, '1'), 10, 'not during a clash: Pippa 4 + Rage Game 6');
+  t.clash(); assert.equal(t.stars('1', 0, foe), 6, 'card still keeps its own ⭐ (Rule 8.6.13)');
+  assert.equal(sideInf(t.G(), 0, '1'), 4, 'opposing Content contributes 0 to side total during clash');
+  t.put('1', 0, 'Charity Event'); assert.equal(sideInf(t.G(), 0, '1'), 14, 'no longer Dominating');
 });
 
 // ===================== When Played =====================
@@ -291,7 +292,7 @@ test('Math Stream: opponents pay 1 more here', () => {
   const t = mk(); t.put('1', 0, 'Math Stream'); t.bits('0', 10); t.play('0', 'Charity Event'); assert.equal(t.G().players['0'].bits, 10 - 3);
 });
 test('Speedrun: Actions cost 3 less (min 1) while clashing here', () => {
-  const t = mk(); t.put('0', 0, 'Speedrun'); t.clash(); t.bits('0', 10); t.play('0', 'Diss Track', 0); assert.equal(t.G().players['0'].bits, 9);
+  const t = mk(); t.put('0', 0, 'Speedrun'); t.put('1', 0, 'Rage Game'); t.clash(); t.bits('0', 10); t.play('0', 'Diss Track', 0); t.pick('0', 'Rage Game'); assert.equal(t.G().players['0'].bits, 9);
 });
 test('Guerrilla Stream may be played on any platform', () => {
   const t = mk(); t.bits('0', 10); t.play('0', 'Guerrilla Stream', 2); assert.equal(t.G().platforms[2].cards['0'].length, 1);

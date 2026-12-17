@@ -85,10 +85,10 @@ test('Short Attention Span: flips with an empty hand; draw 2', () => {
   t.as('0', 'dbgClearHand', '0'); assert.equal(flippable(t, '0', c), true); flip(t, '0', c); assert.equal(t.G().players['0'].hand.length, 2);
 });
 test('Wardrobe Malfunction: flips with more ⭐ here; only during a clash it stops opposing Actions', () => {
-  const t = M(); const c = down(t, '0', 'Wardrobe Malfunction'); t.put('1', 0, cheap(1)); t.put('1', 0, cheap(2)); t.put('1', 0, cheap(3));
+  const t = M(); t.put('1', 0, cheap(3)); const c = down(t, '0', 'Wardrobe Malfunction'); t.put('1', 0, cheap(1)); t.put('1', 0, cheap(2));
   assert.equal(flippable(t, '0', c), false); t.put('0', 0, 'NPC Carry'); assert.equal(flippable(t, '0', c), true);
   flip(t, '0', c); assert.equal(t.G().actionLock['1'], false, 'not in a clash: no lock');
-  const u = M(); const d = down(u, '0', 'Wardrobe Malfunction'); u.put('0', 0, 'NPC Carry'); u.clash(); flip(u, '0', d); assert.equal(u.G().actionLock['1'], true);
+  const u = M(); u.put('1', 0, cheap(3)); const d = down(u, '0', 'Wardrobe Malfunction'); u.put('0', 0, 'NPC Carry'); u.clash(); flip(u, '0', d); assert.equal(u.G().actionLock['1'], true);
 });
 test("Spray Streamer: flips after an opponent plays Content here; set an opposing card's ⭐ to 0 this round", () => {
   const t = M(); t.bits('1', 30); const c = down(t, '0', 'Spray Streamer'); const big = t.put('1', 0, 'NPC Carry'); t.play('1', cheap(1), 0);
@@ -105,9 +105,10 @@ test('Marketable Plushie: flips when your opponent has 2+ 🌠 here; gain 4 💎
 test('Powerpoint Presentation: flips after an opponent plays an Action this clash; replay an Action from your Trash for 3 less', () => {
   const t = M(); t.bits('1', 30); const c = down(t, '0', 'Powerpoint Presentation'); t.clash(); t.bits('0', 20); t.bits('1', 30); assert.equal(flippable(t, '0', c), false);
   t.play('1', 'Sniffa', 0); assert.equal(flippable(t, '0', c), true);
-  t.as('0', 'testTrash', '0', 'Gacha Pull'); const cost = CARDS.find((x) => x.name === 'Gacha Pull').cost;
+  t.as('0', 'testTrash', '0', 'Gacha Pull'); t.as('0', 'testDeck', '0', [cheap(1)]); const cost = CARDS.find((x) => x.name === 'Gacha Pull').cost;
   flip(t, '0', c); t.pick('0', 'Gacha Pull'); assert.equal(t.G().players['0'].bits, 20 - Math.max(0, cost - 3));
-  assert.equal(t.G().players['0'].deck.at(-1).name, 'Gacha Pull', 'it goes to the bottom of your deck');
+  t.pick('0', 'Powerpoint Presentation');
+  assert.equal(t.G().players['0'].deck.at(-1).name, 'Gacha Pull', 'after resolving it goes to the bottom of your deck');
 });
 test('Show Feet: flips only after you flipped another card this round; Persona +5', () => {
   const t = M(); const feet = down(t, '0', 'Show Feet'), gene = down(t, '0', 'Gamer Gene'); assert.equal(flippable(t, '0', feet), false);
@@ -159,13 +160,15 @@ test('Tax Evasion: gain 3 💎 only if you have a face-up Premium card', () => {
   assert.equal(t.G().players['0'].bits, bits - CARDS.find((x) => x.name === 'Tax Evasion').cost, 'no face-up Premium: no bits');
   flip(t, '0', c); const u = t.G().players['0'].bits; t.play('0', 'Tax Evasion', 0); assert.equal(t.G().players['0'].bits, u - CARDS.find((x) => x.name === 'Tax Evasion').cost + 3);
 });
-test("It Should've Been Me!: exhaust an opposing Content card or Persona; later changes cannot move it", () => {
+test("It Should've Been Me!: exhaust an opposing Content card or Persona; keeps ⭐ (Rule 8.10.5) and can still be modified", () => {
   const t = M(); t.bits('0', 30); t.bits('1', 30); const big = t.put('1', 0, 'NPC Carry'); t.play('0', "It Should've Been Me!", 0);
   assert.ok(t.ch().options.some((o) => o.kind === 'persona')); t.pick('0', 'NPC Carry');
-  assert.equal(t.stars('1', 0, find(t, big)), 0);
-  t.clash(); t.bits('1', 30); t.play('1', 'Take a Shot', 0); t.pick('1', 'NPC Carry'); assert.equal(t.stars('1', 0, find(t, big)), 0, 'cannot change until the next round');
+  assert.equal(find(t, big).exhausted, true);
+  assert.equal(t.stars('1', 0, find(t, big)), 17, 'Exhausting does not change Influence (Rule 8.10.5)');
+  t.clash(); t.bits('1', 30); t.play('1', 'Take a Shot', 0); t.pick('1', 'NPC Carry'); assert.equal(t.stars('1', 0, find(t, big)), 23, 'Exhausted cards can still receive buffs (Rule 8.10.5)');
   const u = M(); u.bits('0', 30); const before = sideInf(u.G(), 0, '1'); u.play('0', "It Should've Been Me!", 0); u.pick('0', u.ch().options.find((o) => o.kind === 'persona').key);
-  assert.ok(before > 0); assert.equal(sideInf(u.G(), 0, '1'), 0);
+  assert.ok(before > 0); assert.equal(u.G().platforms[0].pexh['1'], true); assert.equal(sideInf(u.G(), 0, '1'), before, 'Exhausted Persona keeps its current Influence');
+  u.clash(); u.bits('1', 30); u.play('1', 'Instant Replay', 0); assert.equal(sideInf(u.G(), 0, '1'), before + 10, 'Exhausted Persona can still gain ⭐');
 });
 test('Take a Shot: +6 ⭐, and draw 1 more if the card is a face-up Premium card', () => {
   const t = M(); const c = down(t, '0', 'Bepis Tower'); flip(t, '0', c); t.clash(); t.bits('0', 30);

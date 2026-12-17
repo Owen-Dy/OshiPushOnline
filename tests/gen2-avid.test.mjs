@@ -31,7 +31,7 @@ test('AVId Gummy Worm Enjoyer: while it is the revealed top card you may play it
   const t = N(); t.bits('0', 0); t.as('0', 'testDeck', '0', ['AVId Gummy Worm Enjoyer', cheap(1)]);
   const avid = t.G().players['0'].deck[0]; assert.equal(canPlayFromTop(t.G(), '0', avid), true);
   const before = sideInf(t.G(), 0, '0'); t.turn('0'); t.as('0', 'playCard', avid.id, 0, undefined, 'deck');
-  assert.equal(t.G().players['0'].bits, 0, 'it was free'); assert.equal(t.G().players['0'].deck.length, 1); assert.deepEqual(t.G().platforms[0].actions['0'].map((c) => c.name), ['AVId Gummy Worm Enjoyer']);
+  assert.equal(t.G().players['0'].bits, 0, 'it was free'); assert.equal(t.G().players['0'].deck.length, 1); assert.deepEqual(t.G().players['0'].trash.map((c) => c.name), ['AVId Gummy Worm Enjoyer'], 'resolved Actions go to Trash (Rule 7.6.5)');
   assert.equal(sideInf(t.G(), 0, '0') - before, 10 + (1 - 4), '+10 ⭐ this round; her top-card ⭐ went from 🟡4 (AVId) to 🟡1 (the new top card)');
 });
 test('AVId: it must be the TOP card, and the top card must be revealed', () => {
@@ -44,21 +44,11 @@ test('Only a card that says so can be played from the top of the deck', () => {
   const t = N(); t.bits('0', 20); t.as('0', 'testDeck', '0', [cheap(1), cheap(2)]); const top = t.G().players['0'].deck[0];
   assert.equal(canPlayFromTop(t.G(), '0', top), false); t.turn('0'); t.as('0', 'playCard', top.id, 0, undefined, 'deck'); assert.equal(t.G().players['0'].deck.length, 2);
 });
-test('Be More Cultured reveals your top card even with nothing to return, and a revealed AVId can then be played free', () => {
+test('Be More Cultured reveals top card publicly via notice once without turning on continuous top-reveal', () => {
   const t = mk({ at0: 0, at1: 0 }); t.bits('0', 10); t.as('0', 'testDeck', '0', ['AVId Gummy Worm Enjoyer', cheap(1)]);
   t.play('0', 'Be More Cultured', 0); assert.deepEqual(t.G().notice.revealed, ['AVId Gummy Worm Enjoyer']); assert.ok(!t.ch(), 'no opposing Content: nothing to choose');
-  const avid = t.G().players['0'].deck[0]; assert.equal(isTopRevealed(t.G(), '0'), true); assert.equal(view(t, '1').players['0'].deck[0].name, 'AVId Gummy Worm Enjoyer');
-  const bits = t.G().players['0'].bits; t.turn('0'); t.as('0', 'playCard', avid.id, 0, undefined, 'deck'); assert.equal(t.G().players['0'].bits, bits, 'free');
-  assert.equal(t.G().platforms[0].actions['0'].some((c) => c.name === 'AVId Gummy Worm Enjoyer'), true);
-});
-test('The reveal from Be More Cultured ends when the top card changes', () => {
-  const t = mk({ at0: 0, at1: 0 }); t.bits('0', 10); t.as('0', 'testDeck', '0', [cheap(1), cheap(2)]); t.play('0', 'Be More Cultured', 0);
-  assert.equal(isTopRevealed(t.G(), '0'), true); t.as('0', 'testDeck', '0', [cheap(2), cheap(1)]); assert.equal(isTopRevealed(t.G(), '0'), false, 'a different card is on top now');
-});
-test('A temporary reveal does not last into the next round', () => {
-  const t = mk({ at0: 0, at1: 0 }); t.bits('0', 10); t.as('0', 'testDeck', '0', [cheap(1), cheap(2)]); t.play('0', 'Be More Cultured', 0); assert.equal(isTopRevealed(t.G(), '0'), true);
-  t.clash(); t.passBoth(); t.passBoth(); t.passBoth(); t.as('0', 'ackClash'); t.as('1', 'ackClash');
-  assert.equal(t.G().players['0'].topShown, undefined);
+  const avid = t.G().players['0'].deck[0]; assert.equal(isTopRevealed(t.G(), '0'), false); assert.equal(canPlayFromTop(t.G(), '0', avid), false, 'one-shot reveal does not keep top revealed');
+  assert.equal(view(t, '1').players['0'].deck[0].hidden, true);
 });
 test('The Upgrades Sweaty Tomboy and Timeline B reveal the top card too (checked on a copy of the state: Gen 2 Upgrades cannot be set up in the sandbox yet)', () => {
   for (const name of ['Sweaty Tomboy', 'Timeline B']) {

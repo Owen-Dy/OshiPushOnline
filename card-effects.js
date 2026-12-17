@@ -66,9 +66,9 @@ export default {
   'Diss Track': [{ type: 'pickCard', prompt: 'Diss Track: choose an opposing Content card on this platform; its ⭐ becomes 0 this clash', pick: { scope: 'here', owner: 'opp' }, then: { do: 'zero' } }],
   'Brother Lover': [{ type: 'pickCard', prompt: 'Brother Lover: choose a Content card; its printed ⭐ is doubled this clash', pick: { scope: 'any', owner: 'any' }, then: { do: 'double' } }],
   'Sound Alert Jumpscare': [{ type: 'pickCard', prompt: 'Sound Alert Jumpscare: choose one of your Content cards (+3 ⭐ this clash for each platform where you have Content)', pick: { scope: 'any', owner: 'mine' }, then: { do: 'mod', amountPer: 3 } }],
-  'FAQ YU': [{ type: 'pickCard', prompt: 'FAQ YU: choose a Persona or Content card; it gains ⭐ equal to the cards in your hand this round', pick: { scope: 'any', owner: 'any', persona: true }, then: { do: 'mod', amountFrom: 'hand' } }],
+  'FAQ YU': [{ type: 'pickCard', duration: 'round', prompt: 'FAQ YU: choose a Persona or Content card; it gains ⭐ equal to the cards in your hand this round', pick: { scope: 'any', owner: 'any', persona: true }, then: { do: 'mod', amountFrom: 'hand' } }],
   'Embrace Scuff': [{ type: 'pickCard', prompt: 'Embrace Scuff: choose a Content card to gain +7 ⭐ this clash (draw 1 if it is on an Independent platform)', pick: { scope: 'any', owner: 'any' }, then: { do: 'mod', amount: 7, drawIf: { tag: 'Independent', n: 1 } } }],
-  'Vomit Drawer': [{ type: 'pickCard', prompt: 'Vomit Drawer: delete an opposing Content card on this platform with 6 ⭐ or less', pick: { scope: 'here', owner: 'opp', starsMax: 6 }, then: { do: 'delete' } }],
+  'Vomit Drawer': [{ type: 'pickCard', prompt: 'Vomit Drawer: delete an opposing Content card with 6 ⭐ or less', pick: { scope: 'any', owner: 'opp', starsMax: 6 }, then: { do: 'delete' } }],
   'Desk Slam': [{ type: 'pickCard', prompt: 'Desk Slam: delete a Content card with 🟡3 or less', pick: { scope: 'any', owner: 'any', costMax: 3 }, then: { do: 'delete' } }],
   'Yell at Fish': [{ type: 'pickCard', prompt: 'Yell at Fish: delete a Content card with 🟡 less than the number of cards in your hand', pick: { scope: 'any', owner: 'any', costLtHand: true }, then: { do: 'delete' } }],
   'Succumb to Cringe': [{ type: 'pickCard', prompt: 'Succumb to Cringe: return a Content card with 🟡3 or less to its owner\'s hand', pick: { scope: 'any', owner: 'any', costMax: 3 }, then: { do: 'return' } }],
@@ -83,7 +83,7 @@ export default {
   'Internet Historian': [{ type: 'trashToHand', max: 1, maxIf: { persona: 'Rinkou Ashelia', max: 2 }, prompt: 'Internet Historian: return Content cards from your Trash to your hand' }],
   'Sudden Rizz': [{ type: 'discardDraw', draw: 2, prompt: 'Sudden Rizz: choose a card to discard, then draw 2' }],
   'PIPIPIPIPI': [
-    { type: 'personaInf', target: 'self', amount: 7 },
+    { type: 'personaInf', target: 'self', amount: 7, duration: 'round' },
     { type: 'movePersona', if: { persona: 'Pipkin Pippa' }, prompt: 'PIPIPIPIPI: you may move Pipkin Pippa to another platform' },
   ],
   'Gaslight': [{ type: 'movePop', from: 'other', prompt: 'Gaslight: move 1 of your 🌠 from which platform to this one?' }],
@@ -103,11 +103,11 @@ export default {
   //   personaInf (perContent | perPopPlatform | perOppHand), draw (perDominating | untilHand), revealPick (pickType, rest: 'trash'),
   //   euclaseFrost, ashBlast, hardPivot, waifuWheel, beMoreCultured, playTop, pickCard then: modDelete | moveChosen, mod amountFrom 'trash'.
   'Euclase Frost': [{ type: 'deckOnly', persona: 'Eden' }, { type: 'euclaseFrost', costMax: 4, prompt: 'Euclase Frost: choose any number of your Content cards with 🟡4 or less on this platform to move to other platforms' }],
-  'Throbbing Egghead': [{ type: 'deckOnly', persona: 'Captain Camille' }, { type: 'personaInf', target: 'self', amount: 5 }, { type: 'draw', target: 'self', amount: 1, perDominating: true }],
+  'Throbbing Egghead': [{ type: 'deckOnly', persona: 'Captain Camille' }, { type: 'personaInf', target: 'self', amount: 5, duration: 'round' }, { type: 'draw', target: 'self', amount: 1, perDominating: true }],
   'Bonus Three Inches': [{ type: 'deckOnly', persona: 'Porcelain Maid' }, { type: 'winClash', if: { contentEverywhere: true } }],
   'Remove Ball-Jointed Head': [{ type: 'deckOnly', persona: 'Porcelain Maid' }, { type: 'discardOppDraw', amount: 1 }],
   'Off the Raelz': [{ type: 'deckOnly', persona: 'Raelice' }, { type: 'revealPick', count: 3, n: 1, pickType: 'Content', rest: 'trash', prompt: 'Off the Raelz: draw 1 Content card from the revealed cards (the others are discarded)' }],
-  'AVId Gummy Worm Enjoyer': [{ type: 'deckOnly', persona: 'La Avispa Nectarina' }, { type: 'playFromTop' }, { type: 'personaInf', target: 'self', amount: 10 }], // playFromTop: free while it is the revealed top card of your deck
+  'AVId Gummy Worm Enjoyer': [{ type: 'deckOnly', persona: 'La Avispa Nectarina' }, { type: 'playFromTop' }, { type: 'personaInf', target: 'self', amount: 10, duration: 'round' }], // playFromTop: free while it is the revealed top card of your deck
   'Unique Laughing Sounds': [{ type: 'personaInf', target: 'self', perContent: 3 }],
   'Pinata': [{ type: 'winClash', if: { dominating: true } }],
   'Nose Pull': [{ type: 'pickCard', prompt: 'Nose Pull: delete an opposing Content card or Cameo attached to a Persona on this platform', pick: { scope: 'here', owner: 'opp', includeCameo: true }, then: { do: 'delete' } }],
@@ -127,7 +127,7 @@ export default {
   'Intended Flash': [{ type: 'personaInf', target: 'self', amount: 5, perOppHand: 1 }],
   'Be More Cultured': [{ type: 'beMoreCultured' }], // "opposing" = on the platform your Persona is on
   'Boymode': [{ type: 'noPopThisClash' }],
-  'Lonely MILF Looking for Comfort': [{ type: 'personaInf', target: 'self', amount: 2 }, { type: 'playTop' }],
+  'Lonely MILF Looking for Comfort': [{ type: 'personaInf', target: 'self', amount: 2, duration: 'round' }, { type: 'playTop' }],
   'Waifu Wheel': [{ type: 'draw', target: 'self', amount: 3 }, { type: 'waifuWheel' }], // draw 3, then you may put up to 2 cards from your hand back on top
   'Aggressive Bite': [{ type: 'pickCard', prompt: 'Aggressive Bite: choose an opposing Content card on this platform to lose -5 ⭐ this clash', pick: { scope: 'here', owner: 'opp' }, then: { do: 'mod', amount: -5 } }],
   'Identity Theft': [{ type: 'personaReward', clashOnly: true, text: 'Steal 1 🌠 on this Platform.', effects: [{ type: 'stealPop', target: 'self', amount: 1 }] }],
@@ -148,7 +148,7 @@ export default {
   'Eat a Spider': [{ type: 'onPlay', event: 'content', here: true, includeSelf: true, then: [
     { type: 'pickCard', prompt: 'Eat a Spider: delete an opposing Content card on this platform with less ⭐ than the card you just played', pick: { scope: 'here', owner: 'opp', starsLtPlayed: true }, then: { do: 'delete' } }] }],
   'Dragon Deez': [
-    { type: 'pickCard', prompt: 'Dragon Deez: choose an opposing Content card on this platform to lose -4 ⭐ this round', pick: { scope: 'here', owner: 'opp' }, then: { do: 'mod', amount: -4 } },
+    { type: 'pickCard', duration: 'round', prompt: 'Dragon Deez: choose an opposing Content card on this platform to lose -4 ⭐ this round', pick: { scope: 'here', owner: 'opp' }, then: { do: 'mod', amount: -4 } },
     { type: 'refreshReturn', persona: 'Utatane Nasa' }],
   'Japanese Lesson': [{ type: 'onPlay', event: 'action', here: true, during: 'clash', then: [
     { type: 'pickCard', prompt: 'Japanese Lesson: delete an opposing Content card on this platform with 5 ⭐ or less', pick: { scope: 'here', owner: 'opp', starsMax: 5 }, then: { do: 'delete' } }] }],
@@ -156,8 +156,8 @@ export default {
   'The Cringe Song': [{ type: 'aura', affects: 'otherAll', amount: -3 }],
   'Feet: A Holy Deep Dive': [{ type: 'clashReward', if: { starsLead: 5 }, text: 'If you have at least 5 more ⭐ than your opponent at this Platform, draw 2 cards.', effects: [{ type: 'draw', target: 'self', amount: 2 }] }],
   'Cabbage Voice Pack': [{ type: 'selfStars', amount: 1, per: 'hand' }],
-  'Pippa The Rippa': [{ type: 'clashReward', text: 'You may play 1 Content card with 🟡3 or less on this Platform for free.', effects: [
-    { type: 'playHandFree', costMax: 3, prompt: "Pippa The Rippa: you may play a Content card with 🟡3 or less from your hand on this platform for free" }] }],
+  'Pippa The Rippa': [{ type: 'clashReward', text: "You may play 1 Content card with 🟡3 or less on Pipkin Pippa's Platform for free.", effects: [
+    { type: 'playHandFree', costMax: 3, to: 'persona', prompt: "Pippa The Rippa: you may play a Content card with 🟡3 or less from your hand on Pipkin Pippa's platform for free" }] }],
   'Depressed Single Divorced Fathers': [{ type: 'onPlay', event: 'content', here: true, then: [
     { type: 'moveSelf', optional: true, prompt: 'Depressed Single Divorced Fathers: you may move this card to another platform' }] }],
   'Game Flavor of the Week': [{ type: 'discardAbility', timing: 'clash', effects: [{ type: 'personaInf', target: 'self', amount: 2 }] }],
@@ -191,7 +191,7 @@ export default {
   'Drop In Call': [{ type: 'playAnywhere' }],
   'You Laugh You Lose': [{ type: 'selfStars', amount: 3, when: { noOppPop: true } }],
   'Yapping': [{ type: 'selfStars', amount: 3, per: 'otherPlatformsGenre', genre: 'Zatsudan' }],
-  'Burned Toast Tart': [{ type: 'activate', effects: [{ type: 'revealTopCost' }] }],
+  'Burned Toast Tart': [{ type: 'activate', effects: [{ type: 'revealTopCost', duration: 'round' }] }],
   'Rent Free': [{ type: 'undeletable' }],
   'Edgelord Behavior': [{ type: 'pickCard', prompt: 'Edgelord Behavior: delete an opposing Content card on this platform with 5 ⭐ or less', pick: { scope: 'here', owner: 'opp', starsMax: 5 }, then: { do: 'delete' } }],
   'Disruption Stream': [{ type: 'activate', bits: 3, effects: [{ type: 'oppMovePop' }] }],
@@ -208,17 +208,17 @@ export default {
   "Let 'em Cook": [{ type: 'deleteContent', scope: 'here', owner: 'mine', excludeSelf: true }],
   'Cover Song': [{ type: 'activate', effects: [{ type: 'playTrashSpend', genre: 'Creatives', prompt: 'Cover Song: play a Creatives Content card from your Trash (you spend its 🟡)' }] }],
   'Masterpiece': [{ type: 'clashReward', text: 'Steal 1 🌠 from an opponent on this Platform.', effects: [{ type: 'stealPop', target: 'self', amount: 1 }] }],
-  'ADpocalypse': [{ type: 'pickCard', prompt: 'ADpocalypse: choose an opposing Content card on this platform to lose -2 ⭐ this round', pick: { scope: 'here', owner: 'opp' }, then: { do: 'mod', amount: -2 } }],
+  'ADpocalypse': [{ type: 'pickCard', duration: 'round', prompt: 'ADpocalypse: choose an opposing Content card on this platform to lose -2 ⭐ this round', pick: { scope: 'here', owner: 'opp' }, then: { do: 'mod', amount: -2 } }],
   'Original Song': [{ type: 'clashReward', text: 'Draw 1 card, then discard 1 card.', effects: [{ type: 'draw', target: 'self', amount: 1 }, { type: 'discard', target: 'self', amount: 1 }] }],
   'Dog Food Regret': [{ type: 'aura', affects: 'opp', amount: -2 }],
-  'Campfire Guitar': [{ type: 'pickCard', prompt: 'Campfire Guitar: choose an opposing Content card on this platform; its ⭐ becomes 0 this round', pick: { scope: 'here', owner: 'opp' }, then: { do: 'zero' } }],
+  'Campfire Guitar': [{ type: 'pickCard', duration: 'round', prompt: 'Campfire Guitar: choose an opposing Content card on this platform; its ⭐ becomes 0 this round', pick: { scope: 'here', owner: 'opp' }, then: { do: 'zero' } }],
   'Craft Show': [{ type: 'oneContentPerRound' }],
   'Encore Performance': [{ type: 'trashToHand', any: true, min: 1, max: 1, prompt: 'Encore Performance: return 1 card from your Trash to your hand' }],
   'Requested Song Stream': [{ type: 'activate', bits: 3, effects: [{ type: 'lookTrashHand', count: 2 }] }],
   'Christmas Special': [{ type: 'onPlay', event: 'content', minCost: 4, then: [{ type: 'bits', target: 'self', amount: 1 }] }],
   'Halloween Special': [{ type: 'activate', effects: [{ type: 'playTrashAction', costMax: 3, prompt: 'Halloween Special: play an Action card with 🟡3 or less from your Trash for free' }] }],
   'Cinema Date': [{ type: 'oppZeroWhenDominating' }],
-  'Origins Video': [{ type: 'onPlay', event: 'content', includeSelf: true, genre: 'Experience', then: [{ type: 'selfMod', amount: 2 }] }],
+  'Origins Video': [{ type: 'onPlay', event: 'content', includeSelf: true, genre: 'Experience', then: [{ type: 'selfMod', amount: 2, duration: 'round' }] }],
   'Court Room Roleplay': [{ type: 'selfStars', amount: 3, when: { oppHandAtLeast: 3 } }],
   'Mukbang ASMR': [{ type: 'activate', timing: 'content', effects: [{ type: 'moveSelf', prompt: 'Mukbang ASMR: move this card to which platform?' }] }],
   'Scary Yandere Roleplay': [{ type: 'popReplace', perOppHand: true }],
@@ -226,12 +226,12 @@ export default {
     { type: 'pickCard', prompt: 'First Date: return a Content card with 🟡2 or less on this platform to its owner\'s hand', pick: { scope: 'here', owner: 'any', costMax: 2, excludeSelf: true }, then: { do: 'return' } }] }],
   'Thriller Story Reading': [{ type: 'moveOppAll', if: { independent: true }, prompt: 'Thriller Story Reading: move all opposing Content cards from this platform to which platform?' }],
   'Peaceful ASMR': [{ type: 'pickCard', optional: true, prompt: 'Peaceful ASMR: you may return 1 Content card from this platform to its owner\'s hand', pick: { scope: 'here', owner: 'any' }, then: { do: 'return' } }],
-  'Confessional Stream': [{ type: 'pickCard', prompt: 'Confessional Stream: choose one of your other Content cards; it gains +4 ⭐ this round', pick: { scope: 'any', owner: 'mine', excludeSelf: true }, then: { do: 'mod', amount: 4 } }],
+  'Confessional Stream': [{ type: 'pickCard', duration: 'round', prompt: 'Confessional Stream: choose one of your other Content cards; it gains +4 ⭐ this round', pick: { scope: 'any', owner: 'mine', excludeSelf: true }, then: { do: 'mod', amount: 4 } }],
   'Year 0 Science': [{ type: 'noOppPop' }],
   'Puzzle Hand Cam': [{ type: 'returnInsteadOfDelete' }],
   'Mama Cameo': [{ type: 'activate', selfTo: 'hand', effects: [{ type: 'bits', target: 'self', amount: 2 }] }],
   'Updated Model Stream': [{ type: 'bits', target: 'self', amount: 2, if: { upgraded: true } }],
-  'Menhara Club': [{ type: 'selfMod', amount: 10 }, { type: 'kickback', amount: 3 }],
+  'Menhara Club': [{ type: 'selfMod', amount: 10, duration: 'round' }, { type: 'kickback', amount: 3 }],
 
   // ================= GEN 2 CONTENT CARDS =================
   // New effect types used here (all implemented in game.js):
@@ -255,7 +255,7 @@ export default {
   'Sock Puppet Stream': [{ type: 'bits', target: 'self', amount: 1 }, { type: 'draw', target: 'self', amount: 1 }],
   'Date Night': [{ type: 'draw', target: 'self', amount: 1 }, { type: 'discard', target: 'self', amount: 1 }],
   'Blockheads Big Adventure!': [{ type: 'bitsPer', amount: 1, other: true }],
-  'Step on Building Blocks': [{ type: 'personaInf', target: 'opponent', amount: -3 }],
+  'Step on Building Blocks': [{ type: 'personaInf', target: 'opponent', amount: -3, duration: 'round' }],
   'Rampant Narcissim': [{ type: 'playHandFree', costMax: 1, prompt: 'Rampant Narcissim: you may play another Content card with 🟡1 from your hand on this platform for free' }],
   'Retro Games': [{ type: 'playHandFree', costMax: 2, prompt: 'Retro Games: you may play a Content card with 🟡2 or less from your hand on this platform for free' }],
   'WHO ARE YOU?': [{ type: 'playHandFree', costMax: 6, to: 'other', prompt: 'WHO ARE YOU?: you may play a Content card with 🟡6 or less from your hand on another platform for free' }],
@@ -271,7 +271,7 @@ export default {
   'Boy Failure': [{ type: 'returnOrDeleteSelf', prompt: 'Boy Failure: return another of your Content cards on this platform to your hand' }],
   'Horror Game Stream': [{ type: 'returnInsteadOfDelete', to: 'deckTop' }],
   'Fashionista': [{ type: 'oppContentCostRound', amount: 3 }],
-  'Queen Status': [{ type: 'selfMod', amount: 3, if: { oppPersonaHere: true } }],
+  'Queen Status': [{ type: 'selfMod', amount: 3, duration: 'round', if: { oppPersonaHere: true } }],
   'Sigma Alpha Dominant': [{ type: 'selfCostPerContent', amount: 1 }],
   'MILC': [{ type: 'contentDiscountOther', amount: 1 }],
   'Trash Talk': [{ type: 'actionCostUp', amount: 2 }],
@@ -280,7 +280,7 @@ export default {
   'Brain Rot': [{ type: 'onePerRoundHere' }],
   'Nail Painting': [{ type: 'blockPlay', costMax: 2, oppOnly: true }],
   'Pro Gamer': [{ type: 'protectOthers' }],
-  'CUSTODY BATTLE': [{ type: 'activate', effects: [{ type: 'pickCard', prompt: 'CUSTODY BATTLE: choose a Content card on an adjacent platform; it gains +3 ⭐ this round', pick: { scope: 'adjacent', owner: 'any' }, then: { do: 'mod', amount: 3 } }] }],
+  'CUSTODY BATTLE': [{ type: 'activate', effects: [{ type: 'pickCard', duration: 'round', prompt: 'CUSTODY BATTLE: choose a Content card on an adjacent platform; it gains +3 ⭐ this round', pick: { scope: 'adjacent', owner: 'any' }, then: { do: 'mod', amount: 3 } }] }],
   'VTuber HR': [{ type: 'onPersonaMoveHere', then: [{ type: 'moveSelf', optional: true, prompt: 'VTuber HR: you may move this card to another platform' }] }],
 
   // ================= GEN 2: PREMIUM CONTENT =================
@@ -288,7 +288,7 @@ export default {
   //   flipIf keys: oppPlayedContentHere | oppContentCostMin N | oppDominating | oppHandMore | oppPersonaElsewhere | oppPersonaHere | oppMoreSubs
   //                | noHand | moreStarsHere | oppPopMin N | oppPlayedAction | flippedAnother
   // Other new types: needFaceUpPremium, onFlip (scope 'here'|'any'), atClashStart, losePop, lockContent, flipOne, findPremium, exhaustSelfDeleteOpp,
-  //   playTrashActionPay, pick filters faceUpPremium / faceDownPremium, then-do: exhaust | setZero | flipDown | flipUp.   "Exhaust" = set to 0 ⭐ until the next round.
+  //   playTrashActionPay, pick filters faceUpPremium / faceDownPremium, then-do: exhaust | setZero | flipDown | flipUp.
   'Wisdom of the Day': [{ type: 'premium', flipText: 'An opponent played 1 or more Content cards on this platform this round', flipIf: { oppPlayedContentHere: true }, whenFlipped: [{ type: 'playHandFree', costMax: 2, prompt: 'Wisdom of the Day: you may play a Content card with 🟡2 or less from your hand on this platform for free' }] }],
   'Gamer Gene': [{ type: 'premium', flipText: 'An opponent has a Content card with 🟡4 or more on this platform', flipIf: { oppContentCostMin: 4 }, whenFlipped: [] }],
   'Chat Control': [{ type: 'premium', flipText: 'An opponent is Dominating this platform', flipIf: { oppDominating: true }, whenFlipped: [{ type: 'pickCard', prompt: 'Chat Control: delete an opposing Content card on this platform', pick: { scope: 'here', owner: 'opp' }, then: { do: 'delete' } }] }],
@@ -297,28 +297,28 @@ export default {
   'Against TOS': [{ type: 'premium', flipText: 'You have fewer Subscribers than an opponent', flipIf: { oppMoreSubs: true }, whenFlipped: [{ type: 'lockContent', target: 'opponent' }] }],
   'Short Attention Span': [{ type: 'premium', flipText: 'You have no cards in your hand', flipIf: { noHand: true }, whenFlipped: [{ type: 'draw', target: 'self', amount: 2 }] }],
   'Wardrobe Malfunction': [{ type: 'premium', flipText: 'You have more ⭐ than an opponent at this platform', flipIf: { moreStarsHere: true }, whenFlipped: [{ type: 'actionLock', target: 'opponent', if: { inClashHere: true } }] }],
-  'Spray Streamer': [{ type: 'premium', flipText: 'An opponent played a Content card on this platform this round', flipIf: { oppPlayedContentHere: true }, whenFlipped: [{ type: 'pickCard', prompt: "Spray Streamer: set an opposing Content card's ⭐ to 0 this round", pick: { scope: 'here', owner: 'opp' }, then: { do: 'setZero' } }] }],
-  'Sudden Stream Scuff': [{ type: 'premium', flipText: 'An opponent is Dominating this platform', flipIf: { oppDominating: true }, whenFlipped: [{ type: 'selfMod', amount: 10 }] }],
+  'Spray Streamer': [{ type: 'premium', flipText: 'An opponent played a Content card on this platform this round', flipIf: { oppPlayedContentHere: true }, whenFlipped: [{ type: 'pickCard', duration: 'round', prompt: "Spray Streamer: set an opposing Content card's ⭐ to 0 this round", pick: { scope: 'here', owner: 'opp' }, then: { do: 'setZero' } }] }],
+  'Sudden Stream Scuff': [{ type: 'premium', flipText: 'An opponent is Dominating this platform', flipIf: { oppDominating: true }, whenFlipped: [{ type: 'selfMod', amount: 10, duration: 'round' }] }],
   'Marketable Plushie': [{ type: 'premium', flipText: 'Your opponent has 2 or more 🌠 on this platform', flipIf: { oppPopMin: 2 }, whenFlipped: [{ type: 'bits', target: 'self', amount: 4 }] }],
   'Powerpoint Presentation': [{ type: 'premium', flipText: 'An opponent played an Action card this clash', flipIf: { oppPlayedAction: true }, whenFlipped: [{ type: 'playTrashActionPay', reduce: 3 }] }],
-  'Show Feet': [{ type: 'premium', flipText: 'You flipped another Content card this round', flipIf: { flippedAnother: true }, whenFlipped: [{ type: 'personaInf', target: 'self', amount: 5 }] }],
+  'Show Feet': [{ type: 'premium', flipText: 'You flipped another Content card this round', flipIf: { flippedAnother: true }, whenFlipped: [{ type: 'personaInf', target: 'self', amount: 5, duration: 'round' }] }],
   'Bepis Tower': [{ type: 'premium', flipText: "An opponent's Persona is on this platform", flipIf: { oppPersonaHere: true }, whenFlipped: [] }],
   'Single Life': [{ type: 'premium', flipText: "An opponent's Persona is on this platform", flipIf: { oppPersonaHere: true }, whenFlipped: [{ type: 'losePop', target: 'opponent', amount: 1 }] }],
   'FIRED': [{ type: 'premium', flipText: 'An opponent played 1 or more Content cards on this platform this round', flipIf: { oppPlayedContentHere: true }, whenFlipped: [{ type: 'pickCard', prompt: "FIRED: return an opposing Content card with 🟡2 or less to its owner's hand", pick: { scope: 'here', owner: 'opp', costMax: 2 }, then: { do: 'return' } }] }],
   'How to be a Femboy': [{ type: 'premium', flipText: 'An opponent has more Subscribers than you', flipIf: { oppMoreSubs: true }, whenFlipped: [{ type: 'playHand' }] }],
   // ---- cards that work with Premium Content ----
   '38+ Husbands': [{ type: 'deckOnly', persona: 'LineChu' }, { type: 'pickCard', optional: true, prompt: '38+ Husbands: you may flip a face-up Premium Content card on this platform face-down', pick: { scope: 'here', owner: 'mine', faceUpPremium: true }, then: { do: 'flipDown' } }],
-  'Parasocial Sunday': [{ type: 'onFlip', scope: 'any', then: [{ type: 'selfMod', amount: 3 }] }],
+  'Parasocial Sunday': [{ type: 'onFlip', scope: 'any', then: [{ type: 'selfMod', amount: 3, duration: 'round' }] }],
   'Love the Nub': [{ type: 'selfStars', amount: 3, when: { faceUpPremiumHere: true } }],
   'Friendship Tax': [{ type: 'activate', effects: [{ type: 'gainPop', target: 'self', amount: 1, atPersona: true, if: { faceUpPremiumHere: true } }] }],
   'Mandatory Ball Crushing': [{ type: 'onFlip', scope: 'here', then: [{ type: 'exhaustSelfDeleteOpp' }] }],
   'Community Art': [{ type: 'atClashStart', if: { faceUpPremiumHere: true }, then: [{ type: 'bits', target: 'self', amount: 1 }] }],
   'Tax Evasion': [{ type: 'bits', target: 'self', amount: 3, if: { faceUpPremium: true } }, { type: 'returnInsteadOfDelete' }],
-  "It Should've Been Me!": [{ type: 'pickCard', prompt: "It Should've Been Me!: exhaust an opposing Content card or Persona on this platform (it is set to 0 ⭐ until the next round)", pick: { scope: 'here', owner: 'opp', persona: true }, then: { do: 'exhaust' } }],
+  "It Should've Been Me!": [{ type: 'pickCard', prompt: "It Should've Been Me!: exhaust an opposing Content card or Persona", pick: { scope: 'any', owner: 'opp', persona: true }, then: { do: 'exhaust' } }],
   'Find the Bepis': [{ type: 'deckOnly', persona: 'LineChu' }, { type: 'findPremium', prompt: 'Find the Bepis: choose a Premium Content card from your deck to play face-down for free' }],
-  'Powered by Bepis': [{ type: 'deckOnly', persona: 'LineChu' }, { type: 'flipOne', optional: true, personaPerFaceUp: 4, prompt: 'Powered by Bepis: you may flip one of your face-down Premium Content cards face-up' }],
+  'Powered by Bepis': [{ type: 'deckOnly', persona: 'LineChu' }, { type: 'flipOne', optional: true, personaPerFaceUp: 4, duration: 'round', prompt: 'Powered by Bepis: you may flip one of your face-down Premium Content cards face-up' }],
   'Permission to Swear': [{ type: 'flipOne', prompt: 'Permission to Swear: flip one of your face-down Premium Content cards face-up' }],
-  'Hydraulic Press': [{ type: 'needFaceUpPremium' }, { type: 'pickCard', prompt: 'Hydraulic Press: delete one of your face-up Premium Content cards (this is the cost)', pick: { scope: 'any', owner: 'mine', faceUpPremium: true }, then: { do: 'delete' } }, { type: 'bits', target: 'self', amount: 2 }],
+  'Hydraulic Press': [{ type: 'needFaceUpPremium' }, { type: 'pickCard', prompt: 'Hydraulic Press: delete one of your face-up Premium Content cards (this is the cost)', pick: { scope: 'any', owner: 'mine', faceUpPremium: true, deletable: true }, then: { do: 'delete', bits: 2 } }],
 
   // ================= GEN 2: THE LAST CONTENT CARDS =================
   //   onOppPopGain (Children's Game), popRedirect (Bathing Suit Outfit), returnOnClashWin + costLessIfOppMorePop (Bad Pick Up Lines),
@@ -352,7 +352,7 @@ export default {
   'Fujikura Uruka, Gomi Kuma': [
     { type: 'discardAbility', timing: 'clash', effects: [{ type: 'personaInf', target: 'self', amount: 2 }] },
     { type: 'personaActivate', name: 'Delete 1 of your Content cards: draw 2 cards', limitPerRound: 1, effects: [
-      { type: 'pickCard', prompt: 'Gomi Kuma: delete 1 of your Content cards on any platform, then draw 2 cards', pick: { scope: 'any', owner: 'mine' }, then: { do: 'delete', draw: 2 } }] }],
+      { type: 'pickCard', prompt: 'Gomi Kuma: delete 1 of your Content cards on any platform, then draw 2 cards', pick: { scope: 'any', owner: 'mine', deletable: true }, then: { do: 'delete', draw: 2 } }] }],
   'Hakushika Iori, Perfect Disguise': [{ type: 'discardAbility', effects: [{ type: 'bits', target: 'self', amount: 1 }] }],
   'Hakushika Iori, Secret Agent': [{ type: 'discardAbility', effects: [{ type: 'bits', target: 'self', amount: 1 }] }],
   'Tenma Maemi, Mii-chan': [{ type: 'discardAbility', effects: [{ type: 'bits', target: 'self', amount: 1 }] }],
@@ -412,11 +412,11 @@ export default {
     { type: 'revealTop' }, { type: 'topCostStars' },
     { type: 'reorderTop', count: 3, drawOptional: true }],
   'The Bottom Line': [
-    { type: 'personaBonus', when: { faceUpPremiumHere: true }, amount: 2 },
+    { type: 'personaBonus', when: { faceUpPremium: true }, amount: 2 },
     { type: 'protectPremiumHere' },
     { type: 'discardAbility', timing: 'clash', effects: [{ type: 'movePersonaHere' }] }],
   'Femboy Princess': [
-    { type: 'personaBonus', when: { faceUpPremiumHere: true }, amount: 4 },
+    { type: 'personaBonus', when: { faceUpPremium: true }, amount: 4 },
     { type: 'protectPremiumHere' },
     { type: 'discardAbility', timing: 'clash', effects: [{ type: 'movePersonaHere' }] }],
   'Dad That Stepped Up': [

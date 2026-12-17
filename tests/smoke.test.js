@@ -15,9 +15,13 @@ const content = (f) => CARDS.find((c) => c.type === 'Content' && !c.playOnly?.pe
 const A = content((c) => c.cost <= 3 && c.inf >= 2), B = content((c) => c.cost <= 3 && c.inf >= 2 && c.name !== A.name);
 
 function scene({ p0 = 'Pipkin Pippa', p1 = 'Sakana', hand = [], bits = 20, prep, phase = 'clash', sandbox = false }) {
-  const game = { ...OshiPush, setup: (c, d) => OshiPush.setup(c, sandbox ? { sandbox: true } : d), phases: { ...OshiPush.phases,
+  const game = { ...OshiPush, setup: (c, d) => OshiPush.setup(c, { firstPlayer: '0', ...(d || {}), ...(sandbox ? { sandbox: true } : {}) }), phases: { ...OshiPush.phases,
     mulligan: { ...OshiPush.phases.mulligan, onEnd: ({ G }) => { G.players['0'].hand = hand.map(mk); G.players['0'].bits = bits; G.players['1'].bits = 20; } },
-    platformSetup: { ...OshiPush.phases.platformSetup, onEnd: ({ G }) => { prep?.(G); } } } };
+    platformSetup: { ...OshiPush.phases.platformSetup, onEnd: ({ G }) => {
+      const vanillas = CARDS.filter((c) => c.type === 'Platform' && (!c.text || !c.text.trim()) && (!c.effects || !c.effects.length));
+      for (let i = 0; i < 3; i++) { const c = vanillas[i % vanillas.length]; G.platforms[i].name = c.name; G.platforms[i].threshold = c.threshold; G.platforms[i].subValue = c.subValue; G.platforms[i].card = { id: c.id, name: c.name, art: c.art, text: c.text || '', effects: [] }; }
+      prep?.(G);
+    } } } };
   const c = bgio.Client({ game, numPlayers: 2 }); c.start();
   const as = (p) => c.updatePlayerID(p), S = () => c.getState(), cur = () => S().ctx.currentPlayer;
   as('0'); c.moves.submitDeck(randomDeck(CARDS, shuffle, byName(p0).id)); as('1'); c.moves.submitDeck(randomDeck(CARDS, shuffle, byName(p1).id));
@@ -29,7 +33,15 @@ function scene({ p0 = 'Pipkin Pippa', p1 = 'Sakana', hand = [], bits = 20, prep,
   if (phase === 'clash') { pass(); pass(); as('0'); c.moves.chooseClashOrder('LEFT_TO_RIGHT'); }
   return { c, as, S, cur, G, pass,
     play: (name, plat = 0) => { as('0'); const card = G().players['0'].hand.find((h) => h.name === name); c.moves.playCard(card.id, plat); return !G('0').players['0'].hand.some((h) => h.id === card.id); },
-    finish: () => { let n = 0; while (S().ctx.phase !== 'clashResults' && n++ < 30) S().ctx.phase === 'clashOrder' ? (as(cur()), c.moves.chooseClashOrder('LEFT_TO_RIGHT')) : pass(); return G(); } };
+    finish: () => {
+      let n = 0;
+      while (S().ctx.phase !== 'clashResults' && n++ < 40) {
+        const ch = G().choices[0];
+        if (ch) { as(ch.player); c.moves.makeChoice(ch.min === 0 ? [] : [ch.options[0].key]); continue; }
+        S().ctx.phase === 'clashOrder' ? (as(cur()), c.moves.chooseClashOrder('LEFT_TO_RIGHT')) : pass();
+      }
+      return G();
+    } };
 }
 const place = (G, id, idx, card) => G.platforms[idx].cards[id].push(mk(card));
 
@@ -38,8 +50,10 @@ const place = (G, id, idx, card) => G.platforms[idx].cards[id].push(mk(card));
   check('random deck is legal (40 main, 5 platforms, max 4 copies, fits persona)', [validateDeck(d, byId), d.main.length], [[], RULES.MAIN]);
   const off = CARDS.find((c) => c.type === 'Content' && !fitsPersona(c, pip));
   check('a card off the persona\'s type and color is rejected', validateDeck({ ...d, main: [off.id, ...d.main.slice(1)] }, byId).length > 0, true);
-  const foreign = byName('Utatane Nasa, Seiso Sleepy Dragon');
-  check('another persona\'s Upgrade is rejected', validateDeck({ ...d, main: [foreign.id, ...d.main.slice(1)] }, byId).length > 0, true); }
+  const foreign = byName('Hakushika Iori, Perfect Disguise');
+  check('an off-color/genre Upgrade for another persona is rejected', validateDeck({ ...d, main: [foreign.id, ...d.main.slice(1)] }, byId).length > 0, true);
+  const cross = byName('Utatane Nasa, Seiso Sleepy Dragon');
+  check('another persona\'s Upgrade matching color/genre is deck-legal (Rule 5.1.7)', validateDeck({ ...d, main: [cross.id, ...d.main.slice(1)] }, byId), []); }
 
 // start of game
 { const t = scene({ phase: 'content' }); check('starting Bits are the persona\'s (Pipkin 3)', byName('Pipkin Pippa').gems, 3); check('game is in the Content phase after deployment', t.S().ctx.phase, 'content'); }
@@ -73,8 +87,8 @@ const place = (G, id, idx, card) => G.platforms[idx].cards[id].push(mk(card));
 // end of round: hand limit
 { const t = scene({ hand: ['Hype', 'Hype', 'Hype', 'Hype', 'Hype', 'Hype', 'Hype', 'Hype'] }); t.finish(); t.as('0'); t.c.moves.ackClash();
   check('over the hand limit: cannot continue before discarding', t.G().clashAcks['0'], false);
-  while (t.G().players['0'].hand.length > 6) { t.as('0'); t.c.moves.discardCard(t.G().players['0'].hand[0].id); }
-  t.as('0'); t.c.moves.ackClash(); check('after discarding down to 6 the player can continue', t.G().clashAcks['0'], true); }
+  while (t.G().players['0'].hand.length > 7) { t.as('0'); t.c.moves.discardCard(t.G().players['0'].hand[0].id); }
+  t.as('0'); t.c.moves.ackClash(); check('after discarding down to 7 the player can continue', t.G().clashAcks['0'], true); }
 
 // sandbox / win
 { const t = scene({ hand: [] }); t.as('0'); t.c.moves.dbgAddHandType?.('0', 'Action'); check('a normal match refuses sandbox tools', t.G().players['0'].hand.length, 0); }

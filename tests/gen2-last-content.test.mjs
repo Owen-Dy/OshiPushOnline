@@ -92,28 +92,28 @@ test('Little Sister Energy: each player shuffles their hand and Trash into their
   assert.equal(total('0'), before[0] + 0, 'nothing lost or created (player 0)'); assert.equal(total('1'), before[1], 'nothing lost or created (player 1)');
 });
 
-// ---------- So Baby (the Platform Phase) ----------
-const platformPhase = (setup) => { const t = M(); t.as('0', 'dbgPhase', 'deployment'); const first = t.G().firstPlayer; setup?.(t, first); return { t, first, second: first === '0' ? '1' : '0' }; };
-test('So Baby: after deploying you keep your turn and may play it (on your Persona\'s platform), then the turn passes', () => {
-  const { t, first, second } = platformPhase((t, f) => { t.bits(f, 30); t.give(f, 'So Baby'); });
-  t.as(first, 'deployPersona', 1); assert.equal(t.G().platformHold, first); assert.equal(t.cur(), first); assert.ok(canPlatformPlay(t.G(), first));
-  const sb = t.G().players[first].hand.find((c) => c.name === 'So Baby');
-  t.as(first, 'playCard', sb.id, 0); assert.ok(!at(t, 0, first).includes('So Baby'), 'it must go on your Persona\'s platform (1), not 0');
-  t.as(first, 'playCard', sb.id, 1); assert.ok(at(t, 1, first).includes('So Baby')); assert.equal(t.G().platformHold, null); assert.equal(t.cur(), second);
-  t.as(second, 'deployPersona', 0); assert.equal(t.ctx().phase, 'content');
+// ---------- So Baby (Platform Phase = Clash Phase, Rules 3.4.3 & 6.3.7) ----------
+test('So Baby: playable during Content Phase and during Clash Phase on your Persona\'s platform', () => {
+  const u = M({ at0: 1, at1: 2 }); u.bits('0', 30);
+  u.play('0', 'So Baby', 1);
+  assert.ok(at(u, 1, '0').includes('So Baby'), 'playable normally during Content Phase on Persona platform');
+  const t = M({ at0: 1, at1: 2 }); t.bits('0', 30);
+  const sb = t.give('0', 'So Baby');
+  t.clash(); // clashing at platform 0; Persona is on platform 1
+  t.turn('0'); t.as('0', 'playCard', sb.id, 0);
+  assert.ok(t.G().players['0'].hand.some((c) => c.id === sb.id), 'must go on your Persona\'s platform (1), not 0');
+  t.as('0', 'playCard', sb.id, 1);
+  assert.ok(at(t, 1, '0').includes('So Baby'), 'playable during Clash Phase onto Persona platform');
 });
-test('So Baby: you can also decline with Done; without it or the 🟡 the Platform Phase is unchanged', () => {
-  const { t, first, second } = platformPhase((t, f) => { t.bits(f, 30); t.give(f, 'So Baby'); });
-  t.as(first, 'deployPersona', 0); t.as(first, 'endPlatformTurn'); assert.equal(t.G().platformHold, null); assert.equal(t.cur(), second);
-  const u = platformPhase((t, f) => { t.bits(f, 2); t.give(f, 'So Baby'); }); u.t.as(u.first, 'deployPersona', 0); assert.equal(u.t.G().platformHold, null, 'cannot afford it'); assert.equal(u.t.cur(), u.second);
-  const v = platformPhase(); v.t.as(v.first, 'deployPersona', 0); assert.equal(v.t.cur(), v.second);
-});
-test('So Baby: the second player can play it too, and the phase waits until they do', () => {
-  const { t, first, second } = platformPhase((t, f) => { t.bits('0', 30); t.bits('1', 30); const s = f === '0' ? '1' : '0'; t.give(s, 'So Baby'); });
-  t.as(first, 'deployPersona', 0); t.as(second, 'deployPersona', 2);
-  assert.equal(t.ctx().phase, 'deployment', 'still waiting for their decision'); assert.equal(t.G().platformHold, second);
-  const sb = t.G().players[second].hand.find((c) => c.name === 'So Baby'); t.as(second, 'playCard', sb.id, 2);
-  assert.ok(at(t, 2, second).includes('So Baby')); assert.equal(t.ctx().phase, 'content');
+test('So Baby: cannot be played in deployment or without Persona deployed', () => {
+  const t = M(); t.as('0', 'dbgPhase', 'deployment'); t.bits('0', 30); const sb = t.give('0', 'So Baby');
+  t.as(t.G().firstPlayer, 'deployPersona', 1);
+  t.turn(t.G().firstPlayer); t.as(t.G().firstPlayer, 'playCard', sb.id, 1);
+  assert.ok(!at(t, 1, t.G().firstPlayer).includes('So Baby'));
+  const u = M(); u.clash(); u.bits('0', 30); const sb2 = u.give('0', 'So Baby');
+  u.turn('0'); u.as('0', 'dbgPhase', 'deployment'); // clears personaLocations
+  u.clash(); u.turn('0'); u.as('0', 'playCard', sb2.id, 0);
+  assert.ok(u.G().players['0'].hand.some((c) => c.id === sb2.id), 'cannot play when Persona is in Studio');
 });
 
 finish();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { sideInf, starsOf } from '../game.js';
-import { mk, test, finish } from './harness.mjs';
+import { mk, test, finish, persona } from './harness.mjs';
 
 const attach = (t, id, name) => t.play(id, name);
 
@@ -67,7 +67,7 @@ test('DISCARD Cameo abilities are usable in hand and move to the Trash', () => {
 });
 
 test('Beko Genning suppresses opposing Persona abilities on the shared Platform', () => {
-  const t = mk({ p0: 'Pipkin Pippa', p1: 'Captain Camille' });
+  const t = mk({ p0: persona('Pipkin Pippa'), p1: persona('Captain Camille') });
   t.bits('0', 20); t.put('1', 0, 'Rage Game'); t.put('1', 0, 'Rage Game'); attach(t, '0', 'Beko Genning');
   const before = sideInf(t.G(), 0, '1');
   assert.equal(before, 15, 'Captain Camille and its two Content cards remain, but the dominating bonus is negated');
@@ -93,7 +93,7 @@ test('Cameo Clash discard abilities move the Persona here for CeriYun, Minky(e),
 });
 
 test('Nose Pull can delete an opposing attached Cameo', () => {
-  const t = mk(); t.bits('1', 20); t.turn('1'); t.play('1', 'Pengu');
+  const t = mk(); t.bits('0', 20); t.bits('1', 20); t.turn('1'); t.play('1', 'Pengu');
   t.clash(); t.give('0', 'Nose Pull'); t.turn('0');
   const action = t.G().players['0'].hand.find(c => c.name === 'Nose Pull');
   t.as('0', 'playCard', action.id, 0);
@@ -104,15 +104,15 @@ test('Nose Pull can delete an opposing attached Cameo', () => {
 });
 
 test('Beko Genning suppresses opposing Persona abilities but does not suppress the opposing Cameo ability', () => {
-  const t = mk({ p0: 'Pipkin Pippa', p1: 'Captain Camille' });
+  const t = mk({ p0: persona('Pipkin Pippa'), p1: persona('Captain Camille') });
   t.bits('0', 20); t.bits('1', 20);
   // Player 0 has Beko on the shared Platform; player 1's attached Cameo must
   // still contribute its own passive even though Captain Camille is negated.
   t.turn('1'); t.play('1', 'CeriYun');
   t.turn('0'); t.play('0', 'Beko Genning');
-  assert.equal(sideInf(t.G(), 0, '1'), 4, 'CeriYun is not dominating, so its conditional is off; base Persona ability is suppressed');
+  assert.equal(sideInf(t.G(), 0, '1'), 3, 'CeriYun is not dominating, so its conditional is off; Camille base is 3 and ability is suppressed');
   t.put('1', 0, 'Rage Game');
-  assert.equal(sideInf(t.G(), 0, '1'), 12, 'Cameo stats and its own abilities remain active');
+  assert.equal(sideInf(t.G(), 0, '1'), 11, 'Camille 3 + CeriYun dominating +2 + Rage Game 6 = 11');
 });
 
 finish();

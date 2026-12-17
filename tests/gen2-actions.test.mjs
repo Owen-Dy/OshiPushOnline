@@ -2,7 +2,7 @@
 import assert from 'assert';
 import { mk, test, finish, card, persona, PIPPA } from './harness.mjs';
 import { CARDS } from '../cards.js';
-import { sideInf, OshiPush, topRevealed, canPlayFromDeckTop } from '../game.js';
+import { sideInf, OshiPush, isTopRevealed, canPlayFromTop } from '../game.js';
 
 const SAFE = new Set(['discardAbility']); // a card whose only ability works from your hand is as good as a plain one on the board
 const cheap = (cost) => (CARDS.find((c) => c.type === 'Content' && c.cost === cost && !(c.effects || []).length && !c.playOnly && !c.xCost)
@@ -43,7 +43,7 @@ test('Off the Raelz: reveal 3, draw a Content card from them, discard the rest',
   assert.deepEqual(t.ch().options.map((o) => o.name).sort(), [c, d].sort()); assert.equal(t.ch().revealed.length, 3);
   const trash = t.G().players['0'].trash.length; t.pick('0', c);
   assert.ok(t.G().players['0'].hand.some((x) => x.name === c));
-  assert.equal(t.G().players['0'].trash.length, trash + 2, 'the other two revealed cards are discarded');
+  assert.equal(t.G().players['0'].trash.length, trash + 3, 'the other two revealed cards and Off the Raelz itself are trashed');
   assert.equal(t.G().players['0'].deck[0].name, 'Hype', 'the 4th card was not revealed');
 });
 test('AVId Gummy Worm Enjoyer: Persona +10 this round', () => {
@@ -55,10 +55,10 @@ const NECTARINA = persona('La Avispa Nectarina');
 const WORM = 'AVId Gummy Worm Enjoyer';
 test('AVId Gummy Worm Enjoyer: Nectarina plays it free from the top of her deck (+10 ⭐, no 💎 spent)', () => {
   const t = mk({ p0: NECTARINA }); t.bits('0', 0); t.as('0', 'testDeck', '0', [WORM, cheap(1)]); t.turn('0');
-  assert.ok(topRevealed(t.G(), '0')); assert.ok(canPlayFromDeckTop(t.G(), '0', t.G().players['0'].deck[0]));
+  assert.ok(isTopRevealed(t.G(), '0')); assert.ok(canPlayFromTop(t.G(), '0', t.G().players['0'].deck[0]));
   const before = sideInf(t.G(), 0, '0'), id = t.G().players['0'].deck[0].id, hand = t.G().players['0'].hand.length;
   t.as('0', 'playCard', id, 0, undefined, 'deck');
-  assert.equal(sideInf(t.G(), 0, '0'), before + 10); assert.equal(t.G().players['0'].bits, 0, 'free');
+  assert.equal(sideInf(t.G(), 0, '0'), before + 10 + (1 - 4)); assert.equal(t.G().players['0'].bits, 0, 'free');
   assert.equal(t.G().players['0'].deck[0].name, cheap(1), 'the next card is now on top'); assert.equal(t.G().players['0'].hand.length, hand, 'hand untouched');
   assert.notEqual(t.cur(), '0', 'it used the turn');
 });
@@ -66,7 +66,7 @@ test('AVId Gummy Worm Enjoyer: works during a clash too', () => {
   const t = mk({ p0: NECTARINA }); t.clash(); t.as('0', 'dbgDeploy', '0', 0); t.as('0', 'dbgDeploy', '1', 0); t.bits('0', 0);
   t.as('0', 'testDeck', '0', [WORM, cheap(1)]); t.turn('0'); const before = sideInf(t.G(), 0, '0');
   t.as('0', 'playCard', t.G().players['0'].deck[0].id, 0, undefined, 'deck');
-  assert.equal(sideInf(t.G(), 0, '0'), before + 10);
+  assert.equal(sideInf(t.G(), 0, '0'), before + 10 + (1 - 4));
 });
 test('AVId Gummy Worm Enjoyer: not playable from the deck when it is not the top card', () => {
   const t = mk({ p0: NECTARINA }); t.bits('0', 0); t.as('0', 'testDeck', '0', [cheap(1), WORM]); t.turn('0');
@@ -75,7 +75,7 @@ test('AVId Gummy Worm Enjoyer: not playable from the deck when it is not the top
 });
 test('AVId Gummy Worm Enjoyer: from the deck only while the top card is revealed (not with other Personas)', () => {
   const t = mk({ p0: PIPPA }); t.bits('0', 10); t.as('0', 'testDeck', '0', [WORM, cheap(1)]); t.turn('0');
-  assert.ok(!topRevealed(t.G(), '0')); const before = sideInf(t.G(), 0, '0');
+  assert.ok(!isTopRevealed(t.G(), '0')); const before = sideInf(t.G(), 0, '0');
   t.as('0', 'playCard', t.G().players['0'].deck[0].id, 0, undefined, 'deck'); assert.equal(sideInf(t.G(), 0, '0'), before); assert.equal(t.G().players['0'].deck.length, 2);
 });
 test('AVId Gummy Worm Enjoyer: an ordinary Action cannot be played from the top of the deck', () => {
@@ -105,7 +105,7 @@ test('Hard Pivot: discard any number of cards, then draw that many', () => {
   const t = mk(); t.bits('0', 10); t.as('0', 'dbgClearHand', '0'); const a = t.give('0', cheap(1)), b = t.give('0', cheap(2)); t.give('0', cheap(3));
   t.play('0', 'Hard Pivot', 0); const trash = t.G().players['0'].trash.length;
   t.as('0', 'makeChoice', [`h|${a.id}`, `h|${b.id}`]);
-  assert.equal(t.G().players['0'].trash.length, trash + 2); assert.equal(t.G().players['0'].hand.length, 3, '1 kept + 2 drawn');
+  assert.equal(t.G().players['0'].trash.length, trash + 3); assert.equal(t.G().players['0'].hand.length, 3, '1 kept + 2 drawn');
 });
 test('Waifu Wheel: draw 3, then you may put any 2 cards from your hand on top of your deck', () => {
   const setup = () => { const t = mk(); t.bits('0', 10); t.as('0', 'dbgClearHand', '0'); t.as('0', 'testDeck', '0', [cheap(1), cheap(2), cheap(3), 'Hype', 'Pinata']); t.play('0', 'Waifu Wheel', 0); return t; };
@@ -119,10 +119,10 @@ test('Waifu Wheel: draw 3, then you may put any 2 cards from your hand on top of
   const v = setup(); v.as('0', 'makeChoice', [v.ch().options[0].key]); assert.equal(v.G().players['0'].hand.length, 2); assert.ok(!v.ch());
 });
 
-test('Be More Cultured: return an opposing Content card ON THIS PLATFORM with 🟡 up to the revealed top card\'s', () => {
-  const t = mk(); t.bits('0', 10); const lo = t.put('1', 0, cheap(2)), hi = t.put('1', 1, cheap(5));
+test('Be More Cultured: return an opposing Content card on any Platform with 🟡 up to the revealed top card\'s', () => {
+  const t = mk(); t.bits('0', 10); const lo = t.put('1', 2, cheap(2)), hi = t.put('1', 1, cheap(5));
   t.as('0', 'testDeck', '0', [cheap(3), cheap(1)]); t.play('0', 'Be More Cultured', 0);
-  assert.deepEqual(t.ch().options.map((o) => o.name), [lo.name], 'only 🟡3 or less is offered, and the 🟡5 card is elsewhere'); assert.deepEqual(t.ch().revealed, [cheap(3)]);
+  assert.deepEqual(t.ch().options.map((o) => o.name), [lo.name], 'only 🟡3 or less is offered, across any platform'); assert.deepEqual(t.ch().revealed, [cheap(3)]);
   t.pick('0', lo.name); assert.ok(t.G().players['1'].hand.some((c) => c.id === lo.id));
   assert.equal(t.G().players['0'].deck[0].name, cheap(3), 'the revealed card stays on top');
 });
@@ -245,14 +245,13 @@ test('Boymode: your opponent can\'t gain 🌠 from this clash', () => {
   assert.equal(t.G().platforms[0].pop['1'], 0); assert.equal(t.G().platforms[0].pop['0'], 0);
 });
 
-test('"Opposing" means the platform your Persona is on: Be More Cultured ignores opposing Content on other platforms', () => {
+test('Actions without "on this Platform" target any Platform (Rule 8.8): Be More Cultured and Vomit Drawer', () => {
   const t = mk(); t.bits('0', 10); const elsewhere = t.put('1', 2, cheap(1)); t.as('0', 'testDeck', '0', [cheap(3)]);
-  t.play('0', 'Be More Cultured', 0); assert.ok(!t.ch(), 'no opposing Content here: nothing to return');
-  assert.ok(at(t, 2, '1').includes(elsewhere.name));
-});
-test('"Opposing" means the platform your Persona is on: Vomit Drawer only deletes opposing Content here', () => {
-  const t = mk(); t.bits('0', 10); const weak = CARDS.find((c) => c.type === 'Content' && c.inf <= 6 && !c.xCost && !(c.effects || []).length).name; const far = t.put('1', 2, weak), near = t.put('1', 0, weak);
-  t.play('0', 'Vomit Drawer', 0); assert.deepEqual(t.ch().options.map((o) => o.name), [near.name]); assert.ok(at(t, 2, '1').includes(far.name));
+  t.play('0', 'Be More Cultured', 0); assert.ok(t.ch(), 'can target opposing Content on another platform');
+  t.pick('0', elsewhere.name); assert.ok(!at(t, 2, '1').includes(elsewhere.name));
+  const u = mk(); u.bits('0', 10); const far = u.put('1', 2, cheap(1)), near = u.put('1', 0, cheap(2));
+  u.play('0', 'Vomit Drawer', 0); assert.equal(u.ch().options.length, 2, 'both near and far opposing cards offered');
+  u.pick('0', far.name); assert.ok(!at(u, 2, '1').includes(far.name));
 });
 test('"Opposing" Persona: Chew on Cables only affects the opposing Persona if it is on this platform', () => {
   const here = inClash(); const before = sideInf(here.G(), 0, '1'); here.play('0', 'Chew on Cables', 0);
